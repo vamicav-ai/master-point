@@ -1,0 +1,236 @@
+import "dotenv/config";
+import bcrypt from "bcryptjs";
+import cors from "cors";
+import express, { type NextFunction, type Request, type Response } from "express";
+import helmet from "helmet";
+import jwt from "jsonwebtoken";
+import mongoose from "mongoose";
+import morgan from "morgan";
+import { z } from "zod";
+
+const app = express();
+const port = Number(process.env.PORT ?? 5000);
+const jwtSecret = process.env.JWT_ACCESS_SECRET ?? "development-only-change-me";
+
+app.use(helmet({ crossOriginResourcePolicy: false }));
+app.use(cors({ origin: process.env.CORS_ORIGIN?.split(",") ?? ["http://localhost:5173"] }));
+app.use(express.json({ limit: "2mb" }));
+app.use(morgan("dev"));
+
+type Role = "student" | "teacher" | "admin";
+type DemoUser = {
+  id: string;
+  name: string;
+  email: string;
+  passwordHash: string;
+  role: Role;
+  avatar: string;
+};
+
+const demoUsers: DemoUser[] = [
+  {
+    id: "student-1",
+    name: "Rahul Sharma",
+    email: "student@masterpoint.com",
+    passwordHash: bcrypt.hashSync("Student@123", 10),
+    role: "student",
+    avatar: "RS",
+  },
+  {
+    id: "teacher-1",
+    name: "Priya Singh",
+    email: "teacher@masterpoint.com",
+    passwordHash: bcrypt.hashSync("Teacher@123", 10),
+    role: "teacher",
+    avatar: "PS",
+  },
+  {
+    id: "admin-1",
+    name: "Master Point Admin",
+    email: "admin@masterpoint.com",
+    passwordHash: bcrypt.hashSync("Admin@123", 10),
+    role: "admin",
+    avatar: "MP",
+  },
+];
+
+const batches = [
+  { id: "batch-10-science", name: "Class 10 Science", description: "Complete science preparation for boards", fee: 999, type: "paid", status: "active", students: 284, progress: 68, accent: "violet", nextClass: "Today, 5:30 PM" },
+  { id: "batch-10-maths", name: "Class 10 Mathematics", description: "Concept-first maths for every chapter", fee: 0, type: "free", status: "active", students: 412, progress: 54, accent: "cyan", nextClass: "Tomorrow, 4:00 PM" },
+  { id: "batch-jee", name: "JEE 2027 Foundation", description: "Physics, chemistry and maths for JEE", fee: 4999, type: "paid", status: "active", students: 156, progress: 32, accent: "orange", nextClass: "Fri, 6:00 PM" },
+];
+
+const subjects = [
+  { id: "physics", batchId: "batch-10-science", name: "Physics", lectures: 42, completed: 31, reels: 24, accent: "violet" },
+  { id: "chemistry", batchId: "batch-10-science", name: "Chemistry", lectures: 38, completed: 24, reels: 18, accent: "cyan" },
+  { id: "biology", batchId: "batch-10-science", name: "Biology", lectures: 35, completed: 17, reels: 20, accent: "emerald" },
+];
+
+const reels = [
+  { id: "reel-1", batchId: "batch-10-science", subjectId: "physics", title: "Newton's First Law", description: "Why objects resist a change in motion.", sequenceNumber: 1, duration: 45, thumbnail: "https://images.unsplash.com/photo-1635070041078-e363dbe005cb?auto=format&fit=crop&w=900&q=80" },
+  { id: "reel-2", batchId: "batch-10-science", subjectId: "physics", title: "Friction in One Minute", description: "Static and kinetic friction made simple.", sequenceNumber: 2, duration: 38, thumbnail: "https://images.unsplash.com/photo-1532094349884-543bc11b234d?auto=format&fit=crop&w=900&q=80" },
+  { id: "reel-3", batchId: "batch-10-science", subjectId: "physics", title: "Work and Energy", description: "Understand the work-energy theorem.", sequenceNumber: 3, duration: 52, thumbnail: "https://images.unsplash.com/photo-1451187580459-43490279c0fa?auto=format&fit=crop&w=900&q=80" },
+];
+
+const reelProgress = new Map<string, { reelId: string; watchedSeconds: number; completed: boolean }[]>();
+const lectureProgress = new Map<string, { lectureId: string; watchedSeconds: number; completed: boolean }[]>();
+
+type AuthRequest = Request & { user?: { id: string; role: Role } };
+
+function requireAuth(req: AuthRequest, res: Response, next: NextFunction) {
+  const authorization = req.headers.authorization;
+  if (!authorization?.startsWith("Bearer ")) {
+    res.status(401).json({ message: "Authentication required" });
+    return;
+  }
+  try {
+    const payload = jwt.verify(authorization.slice(7), jwtSecret) as { id: string; role: Role };
+    req.user = payload;
+    next();
+  } catch {
+    res.status(401).json({ message: "Invalid or expired session" });
+  }
+}
+
+function requireRole(...roles: Role[]) {
+  return (req: AuthRequest, res: Response, next: NextFunction) => {
+    if (!req.user || !roles.includes(req.user.role)) {
+      res.status(403).json({ message: "You do not have permission for this action" });
+      return;
+    }
+    next();
+  };
+}
+
+app.get("/api/health", (_req, res) => {
+  res.json({ status: "ok", database: mongoose.connection.readyState === 1 ? "connected" : "demo", timestamp: new Date().toISOString() });
+});
+
+app.post("/api/auth/login", (req, res) => {
+  const parsed = z.object({ email: z.string().email(), password: z.string().min(1), deviceId: z.string().optional() }).safeParse(req.body);
+  if (!parsed.success) {
+    res.status(400).json({ message: "Invalid login details", errors: parsed.error.flatten() });
+    return;
+  }
+  const user = demoUsers.find((item) => item.email.toLowerCase() === parsed.data.email.toLowerCase());
+  if (!user || !bcrypt.compareSync(parsed.data.password, user.passwordHash)) {
+    res.status(401).json({ message: "Incorrect email or password" });
+    return;
+  }
+  const token = jwt.sign({ id: user.id, role: user.role }, jwtSecret, { expiresIn: "7d" });
+  res.json({
+    token,
+    user: { id: user.id, name: user.name, email: user.email, role: user.role, avatar: user.avatar },
+  });
+});
+
+app.get("/api/auth/me", requireAuth, (req: AuthRequest, res) => {
+  const user = demoUsers.find((item) => item.id === req.user?.id);
+  if (!user) {
+    res.status(404).json({ message: "User not found" });
+    return;
+  }
+  res.json({ id: user.id, name: user.name, email: user.email, role: user.role, avatar: user.avatar });
+});
+
+app.post("/api/auth/register", (req, res) => {
+  const parsed = z.object({ name: z.string().min(2), email: z.string().email(), password: z.string().min(8), role: z.enum(["student", "teacher"]).optional() }).safeParse(req.body);
+  if (!parsed.success) {
+    res.status(400).json({ message: "Registration details are invalid", errors: parsed.error.flatten() });
+    return;
+  }
+  res.status(201).json({ message: "Registration received", email: parsed.data.email });
+});
+
+app.get("/api/batches", (_req, res) => res.json({ data: batches }));
+app.get("/api/batches/:id", (req, res) => {
+  const batch = batches.find((item) => item.id === req.params.id);
+  if (!batch) {
+    res.status(404).json({ message: "Batch not found" });
+    return;
+  }
+  res.json({ data: batch, subjects: subjects.filter((item) => item.batchId === batch.id) });
+});
+app.post("/api/batches", requireAuth, requireRole("admin"), (req, res) => {
+  const parsed = z.object({ name: z.string().min(2), description: z.string().optional(), fee: z.number().min(0), type: z.enum(["free", "paid"]) }).safeParse(req.body);
+  if (!parsed.success) {
+    res.status(400).json({ message: "Invalid batch details" });
+    return;
+  }
+  const batch = { id: `batch-${Date.now()}`, name: parsed.data.name, description: parsed.data.description ?? "", fee: parsed.data.fee, type: parsed.data.type, status: "active", students: 0, progress: 0, accent: "violet", nextClass: "Not scheduled" };
+  batches.push(batch);
+  res.status(201).json({ data: batch });
+});
+
+app.get("/api/subjects", (req, res) => {
+  const filtered = req.query.batchId ? subjects.filter((item) => item.batchId === String(req.query.batchId)) : subjects;
+  res.json({ data: filtered });
+});
+
+app.get("/api/reels", requireAuth, (req: AuthRequest, res) => {
+  const subjectId = String(req.query.subjectId ?? "physics");
+  const batchId = String(req.query.batchId ?? "batch-10-science");
+  const progress = reelProgress.get(`${req.user?.id}:${batchId}:${subjectId}`) ?? [];
+  const completedIds = new Set(progress.filter((item) => item.completed).map((item) => item.reelId));
+  const eligible = reels.filter((item) => item.batchId === batchId && item.subjectId === subjectId).sort((a, b) => a.sequenceNumber - b.sequenceNumber);
+  const nextReel = eligible.find((item) => !completedIds.has(item.id)) ?? eligible.at(-1);
+  res.json({
+    data: eligible,
+    nextReel,
+    completedCount: completedIds.size,
+    remainingCount: Math.max(0, eligible.length - completedIds.size),
+  });
+});
+
+app.post("/api/reels/:reelId/progress", requireAuth, (req: AuthRequest, res) => {
+  const reel = reels.find((item) => item.id === req.params.reelId);
+  if (!reel) {
+    res.status(404).json({ message: "Reel not found" });
+    return;
+  }
+  const parsed = z.object({ watchedSeconds: z.number().min(0), completed: z.boolean().optional() }).safeParse(req.body);
+  if (!parsed.success) {
+    res.status(400).json({ message: "Invalid progress details" });
+    return;
+  }
+  const key = `${req.user?.id}:${reel.batchId}:${reel.subjectId}`;
+  const progress = reelProgress.get(key) ?? [];
+  const nextProgress = progress.filter((item) => item.reelId !== reel.id);
+  nextProgress.push({ reelId: reel.id, watchedSeconds: parsed.data.watchedSeconds, completed: parsed.data.completed ?? parsed.data.watchedSeconds >= reel.duration });
+  reelProgress.set(key, nextProgress);
+  const nextReel = reels.filter((item) => item.batchId === reel.batchId && item.subjectId === reel.subjectId).sort((a, b) => a.sequenceNumber - b.sequenceNumber).find((item) => !nextProgress.some((entry) => entry.reelId === item.id && entry.completed));
+  res.json({ data: nextProgress.find((item) => item.reelId === reel.id), nextReel: nextReel ?? null });
+});
+
+app.get("/api/dashboard", requireAuth, (req: AuthRequest, res) => {
+  const role = req.user?.role ?? "student";
+  res.json({
+    role,
+    stats: role === "admin"
+      ? { students: 2486, teachers: 42, batches: 18, revenue: 842400 }
+      : role === "teacher"
+        ? { batches: 6, subjects: 12, students: 486, pendingReviews: 18 }
+        : { batches: 3, lecturesCompleted: 72, reelsCompleted: 20, averageScore: 86 },
+  });
+});
+
+app.use((err: unknown, _req: Request, res: Response, _next: NextFunction) => {
+  console.error(err);
+  res.status(500).json({ message: "Internal server error" });
+});
+
+async function start() {
+  if (process.env.MONGODB_URI) {
+    try {
+      await mongoose.connect(process.env.MONGODB_URI);
+      console.log("MongoDB connected");
+    } catch (error) {
+      console.warn("MongoDB unavailable; running in demo mode", error instanceof Error ? error.message : "");
+    }
+  } else {
+    console.log("MONGODB_URI not set; running in demo mode");
+  }
+  app.listen(port, "0.0.0.0", () => console.log(`API listening on http://localhost:${port}`));
+}
+
+void start();
