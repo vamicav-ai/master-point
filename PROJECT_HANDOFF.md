@@ -45,6 +45,8 @@ Demo accounts and demo fallback data require no database.
 ## 4. Environment variables
 
 Never commit `.env` or real secret values.
+The API loads the repository-root `.env` file explicitly, including when started
+through the `server` workspace command.
 
 Required for normal API operation:
 

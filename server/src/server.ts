@@ -1,19 +1,29 @@
-import "dotenv/config";
 import bcrypt from "bcryptjs";
 import cors from "cors";
+import dotenv from "dotenv";
 import express, { type NextFunction, type Request, type Response } from "express";
 import helmet from "helmet";
 import jwt from "jsonwebtoken";
 import mongoose from "mongoose";
 import morgan from "morgan";
+import { dirname, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
 import { z } from "zod";
+
+dotenv.config({ path: resolve(dirname(fileURLToPath(import.meta.url)), "../../.env") });
 
 const app = express();
 const port = Number(process.env.PORT ?? 5000);
 const jwtSecret = process.env.JWT_ACCESS_SECRET ?? "development-only-change-me";
 
 app.use(helmet({ crossOriginResourcePolicy: false }));
-app.use(cors({ origin: process.env.CORS_ORIGIN?.split(",") ?? ["http://localhost:5173"] }));
+const configuredOrigins = (process.env.CORS_ORIGIN ?? "http://localhost:5173").split(",").map((origin) => origin.trim());
+app.use(cors({
+  origin(origin, callback) {
+    const isCodespacesWebOrigin = origin !== undefined && /^https:\/\/[a-z0-9-]+-5173\.app\.github\.dev$/i.test(origin);
+    callback(null, origin === undefined || configuredOrigins.includes(origin) || isCodespacesWebOrigin);
+  },
+}));
 app.use(express.json({ limit: "2mb" }));
 app.use(morgan("dev"));
 
