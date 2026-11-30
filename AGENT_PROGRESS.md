@@ -26,7 +26,7 @@ created; no demo users or sample learning records are seeded.
 | Live classes | Partial | Scheduling API shell; meeting provider not connected |
 | Payments | Partial | Verification placeholder; no payment provider integration |
 | Notifications | Partial | UI/API shell; delivery is not connected |
-| Student and teacher management | Partial | Admin directory and password-reset actions |
+| Student and teacher management | Partial | Admin can create student/teacher accounts and issue reset links; teacher progress is not connected |
 | Reports and analytics | Not implemented | Displays an empty state until analytics are implemented |
 | Profile and settings | Partial | Displays account information; editing is not persisted |
 | Admin password reset | Implemented | Admin-only, one-use links; 30-minute expiry; manual or configured email delivery |

@@ -64,8 +64,8 @@ function PasswordReset({token,onDone}:{token:string;onDone:()=>void}) {
   return <main className="reset-page"><form className="reset-card" onSubmit={submit}><div className="brand"><span className="brand-mark">MP</span><span>Master Point</span></div><h1>Choose a new password</h1><p className="muted">Create a new password for your account. Reset links expire after 30 minutes.</p><label>New password<input type="password" autoComplete="new-password" minLength={10} value={password} onChange={event=>setPassword(event.target.value)} required/></label><label>Confirm new password<input type="password" autoComplete="new-password" minLength={10} value={confirmPassword} onChange={event=>setConfirmPassword(event.target.value)} required/></label>{error&&<div className="form-error">{error}</div>}<button className="primary-button" disabled={loading}>{loading?"Updating password...":"Update password"}</button></form></main>;
 }
 
-function PageHeader({eyebrow,title,action}: {eyebrow:string;title:string;action?:string}) {
-  return <div className="module-header"><div><p className="eyebrow">{eyebrow}</p><h1>{title}</h1></div>{action&&<button className="primary-button small">+ {action}</button>}</div>;
+function PageHeader({eyebrow,title,action,onAction}: {eyebrow:string;title:string;action?:string;onAction?:()=>void}) {
+  return <div className="module-header"><div><p className="eyebrow">{eyebrow}</p><h1>{title}</h1></div>{action&&<button className="primary-button small" onClick={onAction}>+ {action}</button>}</div>;
 }
 
 function EmptyState({message}:{message:string}) {
@@ -125,6 +125,12 @@ function UsersView({role}:{role:Role}) {
   const [resetLink,setResetLink]=useState("");
   const [error,setError]=useState("");
   const [busyUser,setBusyUser]=useState("");
+  const [createOpen,setCreateOpen]=useState(false);
+  const [creating,setCreating]=useState(false);
+  const [newName,setNewName]=useState("");
+  const [newEmail,setNewEmail]=useState("");
+  const [newPassword,setNewPassword]=useState("");
+  const [newRole,setNewRole]=useState<"student"|"teacher">("student");
   const teacherUsers:{id:string;name:string;detail:string;email?:string;status:string;progress:string}[]=[];
   useEffect(()=>{
     if(role!=="admin")return;
@@ -142,8 +148,22 @@ function UsersView({role}:{role:Role}) {
     } catch(failure) {setError(failure instanceof Error?failure.message:"Could not generate password reset link")}
     finally {setBusyUser("")}
   }
+  async function createAccount(event:FormEvent) {
+    event.preventDefault();
+    setCreating(true);setError("");setMessage("");setResetLink("");
+    try {
+      const result=await apiRequest<{message:string;data:AdminUser}>("/api/admin/users",{
+        method:"POST",
+        body:JSON.stringify({name:newName,email:newEmail,password:newPassword,role:newRole}),
+      });
+      setAdminUsers(current=>[...current,result.data].sort((a,b)=>a.name.localeCompare(b.name)));
+      setMessage(`${result.message}. Generate a password reset link if the user should choose their own password.`);
+      setNewName("");setNewEmail("");setNewPassword("");setNewRole("student");setCreateOpen(false);
+    } catch(failure) {setError(failure instanceof Error?failure.message:"Could not create account")}
+    finally {setCreating(false)}
+  }
   const rows=role==="admin"?adminUsers.map(user=>({id:user.id,name:user.name,detail:`${user.role} · ${user.email}`,email:user.email,status:user.status,progress:""})):teacherUsers;
-  return <><PageHeader eyebrow={role==="admin"?"PLATFORM USERS":"STUDENT PERFORMANCE"} title={role==="admin"?"Students & teachers":"My students"}/><section className="table-panel"><div className="table-search"><Search size={16}/><input placeholder={`Search ${role==="admin"?"users":"students"}...`}/></div>{error&&<div className="form-error reset-notice">{error}</div>}{message&&<div className="reset-notice success-notice">{message}{resetLink&&<div className="reset-link"><input aria-label="Password reset link" readOnly value={resetLink}/><button className="outline-button" onClick={()=>void navigator.clipboard.writeText(resetLink)}>Copy link</button></div>}</div>}{rows.length===0&&!error?<EmptyState message={role==="admin"?"No user accounts have been registered yet.":"No student records are available."}/>:rows.map(row=><article className="user-row" key={row.id}><span className="avatar">{row.name.split(" ").map(v=>v[0]).join("")}</span><div><h3>{row.name}</h3><p>{row.detail}</p></div>{role==="teacher"&&<div className="student-progress">{row.progress}<div className="progress-line"><i style={{width:row.progress}}/></div></div>}<span className={`status-pill ${row.status.toLowerCase()==="active"?"paid":"missed"}`}>{row.status}</span>{role==="admin"?<button className="outline-button reset-action" disabled={busyUser===row.id} onClick={()=>void generateResetLink({id:row.id,name:row.name,email:row.email ?? "",role:"",status:row.status})}>{busyUser===row.id?"Generating...":"Reset password"}</button>:<button className="round-arrow" aria-label={`View ${row.name}`}><ChevronRight size={16}/></button>}</article>)}</section></>;
+  return <><PageHeader eyebrow={role==="admin"?"PLATFORM USERS":"STUDENT PERFORMANCE"} title={role==="admin"?"Students & teachers":"My students"} action={role==="admin"?"Create account":undefined} onAction={()=>setCreateOpen(true)}/>{role==="admin"&&createOpen&&<form className="settings-form create-account-form" onSubmit={event=>void createAccount(event)}><h3>Create a student or teacher account</h3><label>Full name<input autoComplete="name" value={newName} onChange={event=>setNewName(event.target.value)} minLength={2} required/></label><label>Email address<input type="email" autoComplete="email" value={newEmail} onChange={event=>setNewEmail(event.target.value)} required/></label><label>Account type<select value={newRole} onChange={event=>setNewRole(event.target.value==="teacher"?"teacher":"student")}><option value="student">Student</option><option value="teacher">Teacher</option></select></label><label>Initial password<input type="password" autoComplete="new-password" value={newPassword} onChange={event=>setNewPassword(event.target.value)} minLength={10} required/><small>At least 10 characters. You can generate a reset link after creating the account.</small></label><div className="create-account-actions"><button className="primary-button small" disabled={creating}>{creating?"Creating...":"Create account"}</button><button type="button" className="outline-button" onClick={()=>setCreateOpen(false)}>Cancel</button></div></form>}<section className="table-panel"><div className="table-search"><Search size={16}/><input placeholder={`Search ${role==="admin"?"users":"students"}...`}/></div>{error&&<div className="form-error reset-notice">{error}</div>}{message&&<div className="reset-notice success-notice">{message}{resetLink&&<div className="reset-link"><input aria-label="Password reset link" readOnly value={resetLink}/><button className="outline-button" onClick={()=>void navigator.clipboard.writeText(resetLink)}>Copy link</button></div>}</div>}{rows.length===0&&!error?<EmptyState message={role==="admin"?"No user accounts have been registered yet.":"No student records are available."}/>:rows.map(row=><article className="user-row" key={row.id}><span className="avatar">{row.name.split(" ").map(v=>v[0]).join("")}</span><div><h3>{row.name}</h3><p>{row.detail}</p></div>{role==="teacher"&&<div className="student-progress">{row.progress}<div className="progress-line"><i style={{width:row.progress}}/></div></div>}<span className={`status-pill ${row.status.toLowerCase()==="active"?"paid":"missed"}`}>{row.status}</span>{role==="admin"?<button className="outline-button reset-action" disabled={busyUser===row.id} onClick={()=>void generateResetLink({id:row.id,name:row.name,email:row.email ?? "",role:"",status:row.status})}>{busyUser===row.id?"Generating...":"Reset password"}</button>:<button className="round-arrow" aria-label={`View ${row.name}`}><ChevronRight size={16}/></button>}</article>)}</section></>;
 }
 
 function NotificationsView() {

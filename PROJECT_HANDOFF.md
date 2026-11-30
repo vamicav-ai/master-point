@@ -123,8 +123,10 @@ The website uses role-specific navigation:
 Core endpoints:
 
 - `POST /api/auth/login`
-- `POST /api/auth/register`
 - `GET /api/auth/me`
+- `GET /api/admin/users` (admin only)
+- `POST /api/admin/users` (admin only; creates student or teacher accounts)
+- `POST /api/admin/users/:userId/password-reset-link` (admin only)
 - `GET /api/batches`
 - `POST /api/batches`
 - `GET /api/subjects`
@@ -143,6 +145,10 @@ Core endpoints:
 - `POST /api/payments/verify`
 - `GET /api/notifications`
 - `GET /api/dashboard`
+
+Public account registration is disabled. The initial administrator is created with
+the one-time bootstrap command, then administrators create student and teacher
+accounts from the user directory or the protected API route.
 
 ## 8. Basic-to-advanced continuation plan
 

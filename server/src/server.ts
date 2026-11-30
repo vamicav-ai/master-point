@@ -134,30 +134,8 @@ app.get("/api/auth/me", requireAuth, async (req: AuthRequest, res) => {
   res.json({ id: "id" in user ? user.id : user._id.toString(), name: user.name, email: user.email, role: user.role, avatar: user.avatar });
 });
 
-app.post("/api/auth/register", async (req, res) => {
-  const parsed = z.object({ name: z.string().min(2), email: z.string().email(), password: z.string().min(8) }).safeParse(req.body);
-  if (!parsed.success) {
-    res.status(400).json({ message: "Registration details are invalid", errors: parsed.error.flatten() });
-    return;
-  }
-  const email = parsed.data.email.toLowerCase();
-  if (mongoose.connection.readyState === 1) {
-    const existing = await UserModel.findOne({ email });
-    if (existing) { res.status(409).json({ message:"An account with this email already exists" }); return; }
-    const created = await UserModel.create({
-      name:parsed.data.name,
-      email,
-      passwordHash:bcrypt.hashSync(parsed.data.password,10),
-      role:"student",
-      avatar:parsed.data.name.split(/\s+/).map((part)=>part[0]).join("").slice(0,2).toUpperCase(),
-    });
-    res.status(201).json({ message:"Registration complete", id:created._id.toString(), email:created.email });
-    return;
-  }
-  if(memoryUsers.some((item)=>item.email===email)){res.status(409).json({message:"An account with this email already exists"});return}
-  const created:Account={id:crypto.randomUUID(),name:parsed.data.name,email,passwordHash:bcrypt.hashSync(parsed.data.password,10),role:"student",avatar:parsed.data.name.split(/\s+/).map((part)=>part[0]).join("").slice(0,2).toUpperCase()};
-  memoryUsers.push(created);
-  res.status(201).json({ message:"Registration complete", id:created.id, email });
+app.post("/api/auth/register", (_req, res) => {
+  res.status(403).json({ message:"Public registration is disabled. Ask an administrator to create your account." });
 });
 
 function isAllowedWebOrigin(origin: string): boolean {
@@ -171,6 +149,48 @@ app.get("/api/admin/users", requireAuth, requireRole("admin"), async (_req, res)
     return;
   }
   res.json({ data:memoryUsers.map(({ id, name, email, role, avatar }) => ({ id, name, email, role, status:"active", avatar })) });
+});
+
+app.post("/api/admin/users", requireAuth, requireRole("admin"), async (req, res) => {
+  const parsed = z.object({
+    name:z.string().trim().min(2),
+    email:z.string().email(),
+    password:z.string().min(10),
+    role:z.enum(["student","teacher"]),
+  }).safeParse(req.body);
+  if (!parsed.success) {
+    res.status(400).json({ message:"Enter a name, valid email, password with at least 10 characters, and student or teacher role.", errors:parsed.error.flatten() });
+    return;
+  }
+
+  const name = parsed.data.name;
+  const email = parsed.data.email.toLowerCase();
+  const avatar = name.split(/\s+/).map((part)=>part[0]).join("").slice(0,2).toUpperCase();
+  const passwordHash = await bcrypt.hash(parsed.data.password, 10);
+
+  if (mongoose.connection.readyState === 1) {
+    if (await UserModel.exists({ email })) {
+      res.status(409).json({ message:"An account with this email already exists" });
+      return;
+    }
+    const created = await UserModel.create({ name, email, passwordHash, role:parsed.data.role, avatar });
+    res.status(201).json({
+      message:`${parsed.data.role === "teacher" ? "Teacher" : "Student"} account created`,
+      data:{ id:created._id.toString(), name:created.name, email:created.email, role:created.role, status:created.status, avatar:created.avatar },
+    });
+    return;
+  }
+
+  if (memoryUsers.some((item)=>item.email.toLowerCase()===email)) {
+    res.status(409).json({ message:"An account with this email already exists" });
+    return;
+  }
+  const created:Account={ id:crypto.randomUUID(), name, email, passwordHash, role:parsed.data.role, avatar };
+  memoryUsers.push(created);
+  res.status(201).json({
+    message:`${parsed.data.role === "teacher" ? "Teacher" : "Student"} account created`,
+    data:{ id:created.id, name:created.name, email:created.email, role:created.role, status:"active", avatar:created.avatar },
+  });
 });
 
 app.post("/api/admin/users/:userId/password-reset-link", requireAuth, requireRole("admin"), async (req, res) => {

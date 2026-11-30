@@ -28,6 +28,7 @@ The web app runs on `http://localhost:5173`; the API runs on `http://localhost:5
 - Vertical educational reel feed with server-calculated next reel
 - Enrollment and payment-ready APIs
 - MongoDB-backed accounts and empty states until real course data is added
+- Admin-managed student and teacher account creation
 - Responsive Tailwind-ready React interface
 - Expo mobile client shell
 
@@ -43,8 +44,14 @@ npm run create-admin -w server
 
 The command refuses to create another admin once an admin account exists. Remove
 `BOOTSTRAP_ADMIN_PASSWORD` from `.env` after the initial account is created. User
-accounts and learning content are not pre-populated; register real student accounts
-and create actual course data.
+accounts and learning content are not pre-populated. Sign in as the admin and use
+the Students & teachers page to create student or teacher accounts. Public
+self-registration is disabled.
+
+Admins can also create accounts through `POST /api/admin/users` with an admin
+bearer token and `name`, `email`, `password`, and `role` (`student` or `teacher`).
+Passwords must contain at least 10 characters. The created account appears in the
+directory, where the admin can generate a password-reset link for the user.
 
 ## External integrations
 
