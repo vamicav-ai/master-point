@@ -6,6 +6,7 @@ import helmet from "helmet";
 import jwt from "jsonwebtoken";
 import mongoose from "mongoose";
 import morgan from "morgan";
+import crypto from "node:crypto";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { z } from "zod";
@@ -63,6 +64,24 @@ const demoUsers: DemoUser[] = [
     avatar: "MP",
   },
 ];
+
+const UserSchema = new mongoose.Schema({
+  name: { type:String, required:true },
+  email: { type:String, required:true, unique:true, lowercase:true, trim:true },
+  passwordHash: { type:String, required:true },
+  role: { type:String, enum:["student","teacher","admin"], required:true },
+  status: { type:String, enum:["active","inactive"], default:"active" },
+  avatar: { type:String, default:"" },
+}, { timestamps:true });
+const UserModel = mongoose.models.User ?? mongoose.model("User", UserSchema);
+
+const PasswordResetTokenSchema = new mongoose.Schema({
+  tokenHash: { type:String, required:true, unique:true },
+  userId: { type:String, required:true },
+  expiresAt: { type:Date, required:true, index:{ expires:0 } },
+}, { timestamps:true });
+const PasswordResetTokenModel = mongoose.models.PasswordResetToken ?? mongoose.model("PasswordResetToken", PasswordResetTokenSchema);
+const demoResetTokens = new Map<string, { userId:string; expiresAt:number }>();
 
 const batches = [
   { id: "batch-10-science", name: "Class 10 Science", description: "Complete science preparation for boards", fee: 999, type: "paid", status: "active", students: 284, progress: 68, accent: "violet", nextClass: "Today, 5:30 PM" },
@@ -142,40 +161,170 @@ app.get("/api/health", (_req, res) => {
   res.json({ status: "ok", database: mongoose.connection.readyState === 1 ? "connected" : "demo", timestamp: new Date().toISOString() });
 });
 
-app.post("/api/auth/login", (req, res) => {
+app.post("/api/auth/login", async (req, res) => {
   const parsed = z.object({ email: z.string().email(), password: z.string().min(1), deviceId: z.string().optional() }).safeParse(req.body);
   if (!parsed.success) {
     res.status(400).json({ message: "Invalid login details", errors: parsed.error.flatten() });
     return;
   }
-  const user = demoUsers.find((item) => item.email.toLowerCase() === parsed.data.email.toLowerCase());
+  const email = parsed.data.email.toLowerCase();
+  const storedUser = mongoose.connection.readyState === 1 ? await UserModel.findOne({ email, status:"active" }) : null;
+  const user = storedUser ?? demoUsers.find((item) => item.email.toLowerCase() === email);
   if (!user || !bcrypt.compareSync(parsed.data.password, user.passwordHash)) {
     res.status(401).json({ message: "Incorrect email or password" });
     return;
   }
-  const token = jwt.sign({ id: user.id, role: user.role }, jwtSecret, { expiresIn: "7d" });
+  const id = "id" in user ? user.id : user._id.toString();
+  const token = jwt.sign({ id, role: user.role }, jwtSecret, { expiresIn: "7d" });
   res.json({
     token,
-    user: { id: user.id, name: user.name, email: user.email, role: user.role, avatar: user.avatar },
+    user: { id, name: user.name, email: user.email, role: user.role, avatar: user.avatar },
   });
 });
 
-app.get("/api/auth/me", requireAuth, (req: AuthRequest, res) => {
-  const user = demoUsers.find((item) => item.id === req.user?.id);
+app.get("/api/auth/me", requireAuth, async (req: AuthRequest, res) => {
+  const storedUser = mongoose.connection.readyState === 1 ? await UserModel.findById(req.user?.id) : null;
+  const user = storedUser ?? demoUsers.find((item) => item.id === req.user?.id);
   if (!user) {
     res.status(404).json({ message: "User not found" });
     return;
   }
-  res.json({ id: user.id, name: user.name, email: user.email, role: user.role, avatar: user.avatar });
+  res.json({ id: "id" in user ? user.id : user._id.toString(), name: user.name, email: user.email, role: user.role, avatar: user.avatar });
 });
 
-app.post("/api/auth/register", (req, res) => {
+app.post("/api/auth/register", async (req, res) => {
   const parsed = z.object({ name: z.string().min(2), email: z.string().email(), password: z.string().min(8), role: z.enum(["student", "teacher"]).optional() }).safeParse(req.body);
   if (!parsed.success) {
     res.status(400).json({ message: "Registration details are invalid", errors: parsed.error.flatten() });
     return;
   }
-  res.status(201).json({ message: "Registration received", email: parsed.data.email });
+  const email = parsed.data.email.toLowerCase();
+  if (mongoose.connection.readyState === 1) {
+    const existing = await UserModel.findOne({ email });
+    if (existing) { res.status(409).json({ message:"An account with this email already exists" }); return; }
+    const created = await UserModel.create({
+      name:parsed.data.name,
+      email,
+      passwordHash:bcrypt.hashSync(parsed.data.password,10),
+      role:parsed.data.role ?? "student",
+      avatar:parsed.data.name.split(/\s+/).map((part)=>part[0]).join("").slice(0,2).toUpperCase(),
+    });
+    res.status(201).json({ message:"Registration complete", id:created._id.toString(), email:created.email });
+    return;
+  }
+  res.status(201).json({ message: "Registration received", email });
+});
+
+function isAllowedWebOrigin(origin: string): boolean {
+  return configuredOrigins.includes(origin) || /^https:\/\/[a-z0-9-]+-5173\.app\.github\.dev$/i.test(origin);
+}
+
+app.get("/api/admin/users", requireAuth, requireRole("admin"), async (_req, res) => {
+  if (mongoose.connection.readyState === 1) {
+    const users = await UserModel.find().select("name email role status avatar").sort({ name:1 }).lean();
+    if (users.length > 0) {
+      res.json({ data:users.map((user) => ({ id:String(user._id), name:user.name, email:user.email, role:user.role, status:user.status, avatar:user.avatar })) });
+      return;
+    }
+  }
+  res.json({ data:demoUsers.map(({ id, name, email, role, avatar }) => ({ id, name, email, role, status:"active", avatar })) });
+});
+
+app.post("/api/admin/users/:userId/password-reset-link", requireAuth, requireRole("admin"), async (req, res) => {
+  const parsed = z.object({ origin:z.string().url().optional() }).safeParse(req.body ?? {});
+  if (!parsed.success) { res.status(400).json({ message:"Invalid website origin" }); return; }
+  const appOrigin = process.env.APP_URL ?? parsed.data.origin ?? configuredOrigins[0];
+  const normalizedAppOrigin = appOrigin ? new URL(appOrigin).origin : "";
+  const configuredAppOrigin = process.env.APP_URL ? new URL(process.env.APP_URL).origin : "";
+  if (!normalizedAppOrigin || (normalizedAppOrigin !== configuredAppOrigin && !isAllowedWebOrigin(normalizedAppOrigin))) {
+    res.status(400).json({ message:"Configure APP_URL or use the website from an allowed origin" });
+    return;
+  }
+
+  const userId = String(req.params.userId);
+  let user = mongoose.connection.readyState === 1 ? await UserModel.findById(userId) : null;
+  const demoUser = demoUsers.find((item) => item.id === userId);
+  if (!user && demoUser && mongoose.connection.readyState === 1) {
+    user = await UserModel.findOneAndUpdate(
+      { email:demoUser.email },
+      { $setOnInsert:{ name:demoUser.name, email:demoUser.email, passwordHash:demoUser.passwordHash, role:demoUser.role, avatar:demoUser.avatar, status:"active" } },
+      { upsert:true, new:true },
+    );
+  }
+  if (!user && !demoUser) { res.status(404).json({ message:"User not found" }); return; }
+  const targetUser = user ?? demoUser;
+  if (!targetUser) { res.status(404).json({ message:"User not found" }); return; }
+  const resetUserId = user ? user._id.toString() : userId;
+
+  const rawToken = crypto.randomBytes(32).toString("base64url");
+  const tokenHash = crypto.createHash("sha256").update(rawToken).digest("hex");
+  const expiresAt = new Date(Date.now()+30*60*1000);
+  if (mongoose.connection.readyState === 1) {
+    await PasswordResetTokenModel.deleteMany({ userId:resetUserId });
+    await PasswordResetTokenModel.create({ tokenHash, userId:resetUserId, expiresAt });
+  } else {
+    for (const [hash, record] of demoResetTokens) if (record.userId===resetUserId) demoResetTokens.delete(hash);
+    demoResetTokens.set(tokenHash,{ userId:resetUserId, expiresAt:expiresAt.getTime() });
+  }
+
+  const resetUrl = new URL("/", normalizedAppOrigin);
+  resetUrl.searchParams.set("reset",rawToken);
+  const emailApiKey = process.env.RESEND_API_KEY;
+  if (!emailApiKey) {
+    res.status(201).json({ message:"Reset link generated. Email is not configured; copy and send the link to the user.", resetUrl:resetUrl.toString(), delivery:"manual", expiresInMinutes:30 });
+    return;
+  }
+
+  try {
+    const emailResponse = await fetch("https://api.resend.com/emails",{
+      method:"POST",
+      headers:{ Authorization:`Bearer ${emailApiKey}`, "Content-Type":"application/json" },
+      body:JSON.stringify({
+        from:process.env.EMAIL_FROM ?? "Master Point <onboarding@resend.dev>",
+        to:[targetUser.email],
+        subject:"Reset your Master Point password",
+        html:`<p>Hello ${targetUser.name.replace(/[&<>"]/g,"")},</p><p>An administrator requested a password reset for your account.</p><p><a href="${resetUrl.toString()}">Choose a new password</a></p><p>This one-time link expires in 30 minutes. If you did not expect this message, contact your administrator.</p>`,
+      }),
+    });
+    if (!emailResponse.ok) {
+      await PasswordResetTokenModel.deleteOne({ tokenHash });
+      demoResetTokens.delete(tokenHash);
+      res.status(502).json({ message:"Email provider could not deliver the reset link. Check the Resend sender configuration and try again." });
+      return;
+    }
+    res.status(201).json({ message:`Password reset link sent to ${targetUser.email}`, delivery:"sent", expiresInMinutes:30 });
+  } catch (error) {
+    await PasswordResetTokenModel.deleteOne({ tokenHash });
+    demoResetTokens.delete(tokenHash);
+    console.error("Password reset email delivery failed", error);
+    res.status(502).json({ message:"Email delivery failed. Check the server connection and try again." });
+  }
+});
+
+app.post("/api/auth/reset-password", async (req, res) => {
+  const parsed = z.object({ token:z.string().min(20), password:z.string().min(10) }).safeParse(req.body);
+  if (!parsed.success) { res.status(400).json({ message:"Use a password with at least 10 characters" }); return; }
+  const tokenHash = crypto.createHash("sha256").update(parsed.data.token).digest("hex");
+  let userId: string | undefined;
+  if (mongoose.connection.readyState === 1) {
+    const resetToken = await PasswordResetTokenModel.findOneAndDelete({ tokenHash, expiresAt:{ $gt:new Date() } });
+    userId = resetToken?.userId;
+  } else {
+    const resetToken = demoResetTokens.get(tokenHash);
+    if (resetToken && resetToken.expiresAt>Date.now()) userId=resetToken.userId;
+    demoResetTokens.delete(tokenHash);
+  }
+  if (!userId) { res.status(400).json({ message:"This password reset link is invalid, expired, or already used" }); return; }
+  const passwordHash = bcrypt.hashSync(parsed.data.password,10);
+  if (mongoose.connection.readyState === 1) {
+    const updated = await UserModel.findByIdAndUpdate(userId,{ passwordHash },{ new:true });
+    if (!updated) { res.status(400).json({ message:"The account for this reset link no longer exists" }); return; }
+  } else {
+    const user = demoUsers.find((item)=>item.id===userId);
+    if (!user) { res.status(400).json({ message:"The account for this reset link no longer exists" }); return; }
+    user.passwordHash=passwordHash;
+  }
+  res.json({ message:"Password changed successfully. You can now sign in with your new password." });
 });
 
 app.get("/api/batches", (_req, res) => res.json({ data: batches }));

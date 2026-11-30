@@ -18,8 +18,8 @@ const defaultBatches: Batch[] = [
 ];
 
 function Login({ onLogin }: { onLogin: (user: User) => void }) {
-  const [email,setEmail] = useState("student@masterpoint.com");
-  const [password,setPassword] = useState("Student@123");
+  const [email,setEmail] = useState("");
+  const [password,setPassword] = useState("");
   const [error,setError] = useState("");
   const [loading,setLoading] = useState(false);
   async function submit(event: FormEvent) {
@@ -47,15 +47,30 @@ function Login({ onLogin }: { onLogin: (user: User) => void }) {
           <label>Password<input type="password" value={password} onChange={e=>setPassword(e.target.value)} required /></label>
           {error && <div className="form-error">{error}</div>}
           <button className="primary-button" type="submit" disabled={loading}>{loading?"Signing in...":"Sign in"}<ChevronRight size={18}/></button>
-          <div className="demo-buttons">
-            <button type="button" onClick={()=>{setEmail("student@masterpoint.com");setPassword("Student@123")}}>Student</button>
-            <button type="button" onClick={()=>{setEmail("teacher@masterpoint.com");setPassword("Teacher@123")}}>Teacher</button>
-            <button type="button" onClick={()=>{setEmail("admin@masterpoint.com");setPassword("Admin@123")}}>Admin</button>
-          </div>
+          <p className="login-help">Forgot your password? Ask your administrator to send you a secure reset link.</p>
         </form>
       </section>
     </main>
   );
+}
+
+function PasswordReset({token,onDone}:{token:string;onDone:()=>void}) {
+  const [password,setPassword]=useState("");
+  const [confirmPassword,setConfirmPassword]=useState("");
+  const [error,setError]=useState("");
+  const [loading,setLoading]=useState(false);
+  async function submit(event:FormEvent) {
+    event.preventDefault();
+    if(password!==confirmPassword){setError("The passwords do not match.");return}
+    if(password.length<10){setError("Use at least 10 characters.");return}
+    setLoading(true);setError("");
+    try {
+      await apiRequest("/api/auth/reset-password",{method:"POST",body:JSON.stringify({token,password})});
+      onDone();
+    } catch(failure) {setError(failure instanceof Error?failure.message:"Unable to reset password")}
+    finally {setLoading(false)}
+  }
+  return <main className="reset-page"><form className="reset-card" onSubmit={submit}><div className="brand"><span className="brand-mark">MP</span><span>Master Point</span></div><h1>Choose a new password</h1><p className="muted">Create a new password for your account. Reset links expire after 30 minutes.</p><label>New password<input type="password" autoComplete="new-password" minLength={10} value={password} onChange={event=>setPassword(event.target.value)} required/></label><label>Confirm new password<input type="password" autoComplete="new-password" minLength={10} value={confirmPassword} onChange={event=>setConfirmPassword(event.target.value)} required/></label>{error&&<div className="form-error">{error}</div>}<button className="primary-button" disabled={loading}>{loading?"Updating password...":"Update password"}</button></form></main>;
 }
 
 function PageHeader({eyebrow,title,action}: {eyebrow:string;title:string;action?:string}) {
@@ -119,8 +134,31 @@ function PaymentsView({role}:{role:Role}) {
 }
 
 function UsersView({role}:{role:Role}) {
-  const users=role==="admin"?[["Rahul Sharma","Student","rahul@masterpoint.com","Active"],["Priya Singh","Teacher","priya@masterpoint.com","Active"],["Aman Verma","Student","aman@masterpoint.com","Active"],["Neha Kapoor","Student","neha@masterpoint.com","Inactive"]]:[["Rahul Sharma","Batch 10 Science","68%","Active"],["Aman Verma","Batch 10 Science","54%","Active"],["Neha Kapoor","Batch 10 Science","82%","Active"],["Sahil Khan","JEE 2027","31%","Active"]];
-  return <><PageHeader eyebrow={role==="admin"?"PLATFORM USERS":"STUDENT PERFORMANCE"} title={role==="admin"?"Students & teachers":"My students"}/><section className="table-panel"><div className="table-search"><Search size={16}/><input placeholder={`Search ${role==="admin"?"users":"students"}...`}/></div>{users.map((row)=><article className="user-row" key={row[0]}><span className="avatar">{row[0].split(" ").map(v=>v[0]).join("")}</span><div><h3>{row[0]}</h3><p>{row[1]} · {row[2]}</p></div>{role==="teacher"&&<div className="student-progress">{row[2]}<div className="progress-line"><i style={{width:row[2]}}/></div></div>}<span className={`status-pill ${String(row[3]).toLowerCase()=="active"?"paid":"missed"}`}>{row[3]}</span><button className="round-arrow"><ChevronRight size={16}/></button></article>)}</section></>;
+  type AdminUser={id:string;name:string;email:string;role:string;status:string};
+  const [adminUsers,setAdminUsers]=useState<AdminUser[]>([]);
+  const [message,setMessage]=useState("");
+  const [resetLink,setResetLink]=useState("");
+  const [error,setError]=useState("");
+  const [busyUser,setBusyUser]=useState("");
+  const teacherUsers=[["Rahul Sharma","Batch 10 Science","68%","Active"],["Aman Verma","Batch 10 Science","54%","Active"],["Neha Kapoor","Batch 10 Science","82%","Active"],["Sahil Khan","JEE 2027","31%","Active"]];
+  useEffect(()=>{
+    if(role!=="admin")return;
+    apiRequest<{data:AdminUser[]}>("/api/admin/users").then(result=>setAdminUsers(result.data)).catch(failure=>setError(failure instanceof Error?failure.message:"Could not load users"));
+  },[role]);
+  async function generateResetLink(user:AdminUser) {
+    setBusyUser(user.id);setError("");setMessage("");setResetLink("");
+    try {
+      const result=await apiRequest<{message:string;resetUrl?:string;delivery:string}>(
+        `/api/admin/users/${encodeURIComponent(user.id)}/password-reset-link`,
+        {method:"POST",body:JSON.stringify({origin:window.location.origin})},
+      );
+      setMessage(result.message);
+      if(result.resetUrl)setResetLink(result.resetUrl);
+    } catch(failure) {setError(failure instanceof Error?failure.message:"Could not generate password reset link")}
+    finally {setBusyUser("")}
+  }
+  const rows=role==="admin"?adminUsers.map(user=>({id:user.id,name:user.name,detail:`${user.role} · ${user.email}`,status:user.status,progress:""})):teacherUsers.map((row,index)=>({id:String(index),name:row[0],detail:`${row[1]} · ${row[2]}`,status:row[3],progress:row[2]}));
+  return <><PageHeader eyebrow={role==="admin"?"PLATFORM USERS":"STUDENT PERFORMANCE"} title={role==="admin"?"Students & teachers":"My students"}/><section className="table-panel"><div className="table-search"><Search size={16}/><input placeholder={`Search ${role==="admin"?"users":"students"}...`}/></div>{error&&<div className="form-error reset-notice">{error}</div>}{message&&<div className="reset-notice success-notice">{message}{resetLink&&<div className="reset-link"><input aria-label="Password reset link" readOnly value={resetLink}/><button className="outline-button" onClick={()=>void navigator.clipboard.writeText(resetLink)}>Copy link</button></div>}</div>}{rows.map(row=><article className="user-row" key={row.id}><span className="avatar">{row.name.split(" ").map(v=>v[0]).join("")}</span><div><h3>{row.name}</h3><p>{row.detail}</p></div>{role==="teacher"&&<div className="student-progress">{row.progress}<div className="progress-line"><i style={{width:row.progress}}/></div></div>}<span className={`status-pill ${row.status.toLowerCase()==="active"?"paid":"missed"}`}>{row.status}</span>{role==="admin"?<button className="outline-button reset-action" disabled={busyUser===row.id} onClick={()=>void generateResetLink({id:row.id,name:row.name,email:row.detail.split(" · ").at(-1)??"",role:"",status:row.status})}>{busyUser===row.id?"Generating...":"Reset password"}</button>:<button className="round-arrow" aria-label={`View ${row.name}`}><ChevronRight size={16}/></button>}</article>)}</section></>;
 }
 
 function NotificationsView() {
@@ -134,8 +172,9 @@ function SettingsView({user}:{user:User}) {
 
 function App() {
   const directLogin = new URLSearchParams(window.location.search).get("login") === "1";
+  const resetToken = new URLSearchParams(window.location.search).get("reset");
   const [user,setUser]=useState<User|null>(()=> {
-    if (directLogin) {
+    if (directLogin || resetToken) {
       localStorage.removeItem("masterpoint_token");
       localStorage.removeItem("masterpoint_user");
       return null;
@@ -145,7 +184,8 @@ function App() {
   });
   const [activeNav,setActiveNav]=useState("Overview");
   const [batches,setBatches]=useState<Batch[]>(defaultBatches);
-  useEffect(()=>{if(!user)return;apiRequest<{data:Batch[]}>("/api/batches").then(result=>setBatches(result.data)).catch(()=>setBatches(defaultBatches))},[user]);
+  useEffect(()=>{if(!user||resetToken)return;apiRequest<{data:Batch[]}>("/api/batches").then(result=>setBatches(result.data)).catch(()=>setBatches(defaultBatches))},[user,resetToken]);
+  if(resetToken)return <PasswordReset token={resetToken} onDone={()=>window.location.assign(`${window.location.pathname}?login=1`)}/>;
   if(!user)return <Login onLogin={next=>{localStorage.setItem("masterpoint_user",JSON.stringify(next));setUser(next)}} />;
   const activeUser=user;
   const logout=()=>{localStorage.removeItem("masterpoint_token");localStorage.removeItem("masterpoint_user");setUser(null)};

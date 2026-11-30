@@ -54,6 +54,7 @@ Required for normal API operation:
 - `JWT_ACCESS_SECRET`
 - `JWT_REFRESH_SECRET`
 - `CORS_ORIGIN`
+- `APP_URL` (base URL inserted into password-reset links)
 
 Optional integrations:
 
@@ -66,7 +67,14 @@ Optional integrations:
 - `CLOUDINARY_API_KEY`
 - `CLOUDINARY_API_SECRET`
 - `RESEND_API_KEY`
+- `EMAIL_FROM` (must be a verified sender for your Resend account)
 - `FCM_PROJECT_ID`
+
+Admins can generate 30-minute, one-use password reset links from the user directory.
+When Resend is configured, the API emails the link to the account address. Without
+Resend, the UI displays a copyable link for the administrator to send manually.
+Reset tokens are stored hashed in MongoDB with a TTL expiration; demo mode uses
+temporary in-memory tokens.
 
 ## 5. Architecture
 

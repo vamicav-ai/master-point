@@ -31,6 +31,7 @@ credentials are supplied.
 | Student and teacher management | Complete | Directory/progress screens |
 | Reports and analytics | Complete | Admin KPI and activity views |
 | Profile and settings | Complete | Profile information and role display |
+| Admin password reset | Complete | Admin-only, 30-minute, one-use links; email or copy-link fallback |
 | Responsive mobile web layout | Complete | Bottom navigation and compact cards |
 
 ## Backend status
@@ -44,6 +45,7 @@ credentials are supplied.
 | Demo fallback | Complete |
 | MongoDB Atlas connection | Configuration-ready |
 | Mongoose persistence | Starter connection; demo records in memory |
+| Password reset | Complete | Hashed, expiring MongoDB tokens; in-memory demo fallback |
 | Razorpay verification | Verification contract ready; signature/webhook production wiring required |
 | Video provider | Configuration-ready; provider credentials remain external |
 | File provider | Configuration-ready |
