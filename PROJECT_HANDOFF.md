@@ -32,15 +32,14 @@ npm run dev
 Open the website at `http://localhost:5173`.
 The API is at `http://localhost:5000`.
 
-## 3. Demo accounts
+## 3. Create the first administrator
 
-| Role | Email | Password |
-|---|---|---|
-| Student | `student@masterpoint.com` | `Student@123` |
-| Teacher | `teacher@masterpoint.com` | `Teacher@123` |
-| Admin | `admin@masterpoint.com` | `Admin@123` |
-
-Demo accounts and demo fallback data require no database.
+Set `BOOTSTRAP_ADMIN_EMAIL`, `BOOTSTRAP_ADMIN_NAME`, and
+`BOOTSTRAP_ADMIN_PASSWORD` in the repository-root `.env`. Use a unique password
+with at least 10 characters, then run `npm run create-admin -w server`. The command
+requires MongoDB and refuses to run once any admin account exists. Remove the
+bootstrap password from `.env` when the account is created. No demo users or
+learning records are seeded.
 
 ## 4. Environment variables
 
@@ -55,6 +54,8 @@ Required for normal API operation:
 - `JWT_REFRESH_SECRET`
 - `CORS_ORIGIN`
 - `APP_URL` (base URL inserted into password-reset links)
+- `BOOTSTRAP_ADMIN_EMAIL`, `BOOTSTRAP_ADMIN_NAME`, and `BOOTSTRAP_ADMIN_PASSWORD`
+  (only needed for the one-time initial admin creation command)
 
 Optional integrations:
 
@@ -73,8 +74,9 @@ Optional integrations:
 Admins can generate 30-minute, one-use password reset links from the user directory.
 When Resend is configured, the API emails the link to the account address. Without
 Resend, the UI displays a copyable link for the administrator to send manually.
-Reset tokens are stored hashed in MongoDB with a TTL expiration; demo mode uses
-temporary in-memory tokens.
+Reset tokens are stored hashed in MongoDB with a TTL expiration. The application
+does not create sample accounts or return fabricated course data when collections
+are empty.
 
 ## 5. Architecture
 

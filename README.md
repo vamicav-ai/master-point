@@ -21,25 +21,30 @@ The web app runs on `http://localhost:5173`; the API runs on `http://localhost:5
 
 ## Features in this MVP
 
-- Role-based JWT authentication and demo accounts
+- Role-based JWT authentication
 - Student, teacher, and admin dashboards
 - Batch and subject management
 - Recorded lecture metadata and watch progress
 - Vertical educational reel feed with server-calculated next reel
 - Enrollment and payment-ready APIs
-- MongoDB persistence with an in-memory demo fallback
+- MongoDB-backed accounts and empty states until real course data is added
 - Responsive Tailwind-ready React interface
 - Expo mobile client shell
 
-## Demo accounts
+## Create the first administrator
 
-| Role | Email | Password |
-| --- | --- | --- |
-| Student | student@masterpoint.com | Student@123 |
-| Teacher | teacher@masterpoint.com | Teacher@123 |
-| Admin | admin@masterpoint.com | Admin@123 |
+Set `BOOTSTRAP_ADMIN_EMAIL`, `BOOTSTRAP_ADMIN_NAME`, and
+`BOOTSTRAP_ADMIN_PASSWORD` in the repository-root `.env` (use a unique password
+with at least 10 characters), then run:
 
-Demo accounts work without MongoDB or when the API starts in demo mode.
+```bash
+npm run create-admin -w server
+```
+
+The command refuses to create another admin once an admin account exists. Remove
+`BOOTSTRAP_ADMIN_PASSWORD` from `.env` after the initial account is created. User
+accounts and learning content are not pre-populated; register real student accounts
+and create actual course data.
 
 ## External integrations
 

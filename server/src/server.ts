@@ -29,7 +29,7 @@ app.use(express.json({ limit: "2mb" }));
 app.use(morgan("dev"));
 
 type Role = "student" | "teacher" | "admin";
-type DemoUser = {
+type Account = {
   id: string;
   name: string;
   email: string;
@@ -38,32 +38,7 @@ type DemoUser = {
   avatar: string;
 };
 
-const demoUsers: DemoUser[] = [
-  {
-    id: "student-1",
-    name: "Rahul Sharma",
-    email: "student@masterpoint.com",
-    passwordHash: bcrypt.hashSync("Student@123", 10),
-    role: "student",
-    avatar: "RS",
-  },
-  {
-    id: "teacher-1",
-    name: "Priya Singh",
-    email: "teacher@masterpoint.com",
-    passwordHash: bcrypt.hashSync("Teacher@123", 10),
-    role: "teacher",
-    avatar: "PS",
-  },
-  {
-    id: "admin-1",
-    name: "Master Point Admin",
-    email: "admin@masterpoint.com",
-    passwordHash: bcrypt.hashSync("Admin@123", 10),
-    role: "admin",
-    avatar: "MP",
-  },
-];
+const memoryUsers: Account[] = [];
 
 const UserSchema = new mongoose.Schema({
   name: { type:String, required:true },
@@ -81,54 +56,20 @@ const PasswordResetTokenSchema = new mongoose.Schema({
   expiresAt: { type:Date, required:true, index:{ expires:0 } },
 }, { timestamps:true });
 const PasswordResetTokenModel = mongoose.models.PasswordResetToken ?? mongoose.model("PasswordResetToken", PasswordResetTokenSchema);
-const demoResetTokens = new Map<string, { userId:string; expiresAt:number }>();
-
-const batches = [
-  { id: "batch-10-science", name: "Class 10 Science", description: "Complete science preparation for boards", fee: 999, type: "paid", status: "active", students: 284, progress: 68, accent: "violet", nextClass: "Today, 5:30 PM" },
-  { id: "batch-10-maths", name: "Class 10 Mathematics", description: "Concept-first maths for every chapter", fee: 0, type: "free", status: "active", students: 412, progress: 54, accent: "cyan", nextClass: "Tomorrow, 4:00 PM" },
-  { id: "batch-jee", name: "JEE 2027 Foundation", description: "Physics, chemistry and maths for JEE", fee: 4999, type: "paid", status: "active", students: 156, progress: 32, accent: "orange", nextClass: "Fri, 6:00 PM" },
-];
-
-const subjects = [
-  { id: "physics", batchId: "batch-10-science", name: "Physics", lectures: 42, completed: 31, reels: 24, accent: "violet" },
-  { id: "chemistry", batchId: "batch-10-science", name: "Chemistry", lectures: 38, completed: 24, reels: 18, accent: "cyan" },
-  { id: "biology", batchId: "batch-10-science", name: "Biology", lectures: 35, completed: 17, reels: 20, accent: "emerald" },
-];
-
-const reels = [
-  { id: "reel-1", batchId: "batch-10-science", subjectId: "physics", title: "Newton's First Law", description: "Why objects resist a change in motion.", sequenceNumber: 1, duration: 45, thumbnail: "https://images.unsplash.com/photo-1635070041078-e363dbe005cb?auto=format&fit=crop&w=900&q=80" },
-  { id: "reel-2", batchId: "batch-10-science", subjectId: "physics", title: "Friction in One Minute", description: "Static and kinetic friction made simple.", sequenceNumber: 2, duration: 38, thumbnail: "https://images.unsplash.com/photo-1532094349884-543bc11b234d?auto=format&fit=crop&w=900&q=80" },
-  { id: "reel-3", batchId: "batch-10-science", subjectId: "physics", title: "Work and Energy", description: "Understand the work-energy theorem.", sequenceNumber: 3, duration: 52, thumbnail: "https://images.unsplash.com/photo-1451187580459-43490279c0fa?auto=format&fit=crop&w=900&q=80" },
-];
+const batches: { id:string; name:string; description:string; fee:number; type:"free"|"paid"; status:string; students:number; progress:number; accent:string; nextClass:string }[] = [];
+const subjects: { id:string; batchId:string; name:string; lectures:number; completed:number; reels:number; accent:string }[] = [];
+const reels: { id:string; batchId:string; subjectId:string; title:string; description:string; sequenceNumber:number; duration:number; thumbnail:string }[] = [];
 
 const reelProgress = new Map<string, { reelId: string; watchedSeconds: number; completed: boolean }[]>();
 const lectureProgress = new Map<string, { lectureId: string; watchedSeconds: number; completed: boolean }[]>();
 
-const lectures = [
-  { id:"lecture-1", batchId:"batch-10-science", subjectId:"physics", title:"Newton's Laws of Motion", chapter:"Chapter 1", duration:"18:24", serialNumber:1, status:"published" },
-  { id:"lecture-2", batchId:"batch-10-science", subjectId:"physics", title:"Work, Energy and Power", chapter:"Chapter 2", duration:"24:10", serialNumber:2, status:"published" },
-  { id:"lecture-3", batchId:"batch-10-science", subjectId:"physics", title:"Reflection and Refraction", chapter:"Chapter 3", duration:"32:45", serialNumber:3, status:"published" },
-];
-const notes = [
-  { id:"note-1", batchId:"batch-10-science", subjectId:"physics", title:"Newton's Laws - Revision PDF", type:"pdf", size:"2.4 MB", downloadable:true },
-  { id:"note-2", batchId:"batch-10-science", subjectId:"physics", title:"Class 10 Science Formula Sheet", type:"pdf", size:"1.8 MB", downloadable:true },
-];
-const tests = [
-  { id:"test-1", batchId:"batch-10-science", subjectId:"physics", title:"Chapter 1: Motion", durationMinutes:30, status:"available", questionCount:20, negativeMarking:true },
-  { id:"test-2", batchId:"batch-10-science", subjectId:"physics", title:"Electricity Practice", durationMinutes:45, status:"upcoming", questionCount:30, negativeMarking:true },
-];
-const liveClasses = [
-  { id:"live-1", batchId:"batch-10-science", title:"Electromagnetic Waves", teacher:"Priya Singh", startsAt:"2026-11-30T17:30:00+05:30", status:"live", meetingUrl:"https://meet.example.com/live-1" },
-  { id:"live-2", batchId:"batch-10-science", title:"Organic Chemistry", teacher:"Amit Verma", startsAt:"2026-12-01T19:00:00+05:30", status:"scheduled", meetingUrl:"" },
-];
-const payments = [
-  { id:"INV-2026-1842", studentId:"student-1", batchId:"batch-10-science", amount:999, status:"paid", createdAt:"2026-11-30" },
-  { id:"INV-2026-1790", studentId:"student-1", batchId:"batch-jee", amount:4999, status:"paid", createdAt:"2026-10-18" },
-];
-const notifications = [
-  { id:"notification-1", title:"New lecture uploaded", message:"Physics: Electromagnetic Waves is now available.", createdAt:"2026-11-30T16:00:00Z", read:false },
-  { id:"notification-2", title:"Test reminder", message:"Chapter 1: Motion test starts at 6:00 PM.", createdAt:"2026-11-30T15:00:00Z", read:false },
-];
+const lectures: { id:string; batchId:string; subjectId:string; title:string; chapter:string; duration:string; serialNumber:number; status:string }[] = [];
+const notes: { id:string; batchId:string; subjectId:string; title:string; type:string; size:string; downloadable:boolean }[] = [];
+const tests: { id:string; batchId:string; subjectId:string; title:string; durationMinutes:number; status:string; questionCount:number; negativeMarking:boolean }[] = [];
+const liveClasses: { id:string; batchId:string; title:string; teacher:string; startsAt:string; status:string; meetingUrl:string }[] = [];
+const payments: { id:string; studentId:string; batchId:string; amount:number; status:string; createdAt:string }[] = [];
+const notifications: { id:string; title:string; message:string; createdAt:string; read:boolean }[] = [];
+const memoryResetTokens = new Map<string, { userId:string; expiresAt:number }>();
 
 type AuthRequest = Request & { user?: { id: string; role: Role } };
 
@@ -158,7 +99,7 @@ function requireRole(...roles: Role[]) {
 }
 
 app.get("/api/health", (_req, res) => {
-  res.json({ status: "ok", database: mongoose.connection.readyState === 1 ? "connected" : "demo", timestamp: new Date().toISOString() });
+  res.json({ status: "ok", database: mongoose.connection.readyState === 1 ? "connected" : "disconnected", timestamp: new Date().toISOString() });
 });
 
 app.post("/api/auth/login", async (req, res) => {
@@ -169,7 +110,7 @@ app.post("/api/auth/login", async (req, res) => {
   }
   const email = parsed.data.email.toLowerCase();
   const storedUser = mongoose.connection.readyState === 1 ? await UserModel.findOne({ email, status:"active" }) : null;
-  const user = storedUser ?? demoUsers.find((item) => item.email.toLowerCase() === email);
+  const user = storedUser ?? memoryUsers.find((item) => item.email.toLowerCase() === email);
   if (!user || !bcrypt.compareSync(parsed.data.password, user.passwordHash)) {
     res.status(401).json({ message: "Incorrect email or password" });
     return;
@@ -183,8 +124,9 @@ app.post("/api/auth/login", async (req, res) => {
 });
 
 app.get("/api/auth/me", requireAuth, async (req: AuthRequest, res) => {
-  const storedUser = mongoose.connection.readyState === 1 ? await UserModel.findById(req.user?.id) : null;
-  const user = storedUser ?? demoUsers.find((item) => item.id === req.user?.id);
+  const userId = req.user?.id ?? "";
+  const storedUser = mongoose.connection.readyState === 1 && mongoose.isValidObjectId(userId) ? await UserModel.findById(userId) : null;
+  const user = storedUser ?? memoryUsers.find((item) => item.id === userId);
   if (!user) {
     res.status(404).json({ message: "User not found" });
     return;
@@ -193,7 +135,7 @@ app.get("/api/auth/me", requireAuth, async (req: AuthRequest, res) => {
 });
 
 app.post("/api/auth/register", async (req, res) => {
-  const parsed = z.object({ name: z.string().min(2), email: z.string().email(), password: z.string().min(8), role: z.enum(["student", "teacher"]).optional() }).safeParse(req.body);
+  const parsed = z.object({ name: z.string().min(2), email: z.string().email(), password: z.string().min(8) }).safeParse(req.body);
   if (!parsed.success) {
     res.status(400).json({ message: "Registration details are invalid", errors: parsed.error.flatten() });
     return;
@@ -206,13 +148,16 @@ app.post("/api/auth/register", async (req, res) => {
       name:parsed.data.name,
       email,
       passwordHash:bcrypt.hashSync(parsed.data.password,10),
-      role:parsed.data.role ?? "student",
+      role:"student",
       avatar:parsed.data.name.split(/\s+/).map((part)=>part[0]).join("").slice(0,2).toUpperCase(),
     });
     res.status(201).json({ message:"Registration complete", id:created._id.toString(), email:created.email });
     return;
   }
-  res.status(201).json({ message: "Registration received", email });
+  if(memoryUsers.some((item)=>item.email===email)){res.status(409).json({message:"An account with this email already exists"});return}
+  const created:Account={id:crypto.randomUUID(),name:parsed.data.name,email,passwordHash:bcrypt.hashSync(parsed.data.password,10),role:"student",avatar:parsed.data.name.split(/\s+/).map((part)=>part[0]).join("").slice(0,2).toUpperCase()};
+  memoryUsers.push(created);
+  res.status(201).json({ message:"Registration complete", id:created.id, email });
 });
 
 function isAllowedWebOrigin(origin: string): boolean {
@@ -222,12 +167,10 @@ function isAllowedWebOrigin(origin: string): boolean {
 app.get("/api/admin/users", requireAuth, requireRole("admin"), async (_req, res) => {
   if (mongoose.connection.readyState === 1) {
     const users = await UserModel.find().select("name email role status avatar").sort({ name:1 }).lean();
-    if (users.length > 0) {
-      res.json({ data:users.map((user) => ({ id:String(user._id), name:user.name, email:user.email, role:user.role, status:user.status, avatar:user.avatar })) });
-      return;
-    }
+    res.json({ data:users.map((user) => ({ id:String(user._id), name:user.name, email:user.email, role:user.role, status:user.status, avatar:user.avatar })) });
+    return;
   }
-  res.json({ data:demoUsers.map(({ id, name, email, role, avatar }) => ({ id, name, email, role, status:"active", avatar })) });
+  res.json({ data:memoryUsers.map(({ id, name, email, role, avatar }) => ({ id, name, email, role, status:"active", avatar })) });
 });
 
 app.post("/api/admin/users/:userId/password-reset-link", requireAuth, requireRole("admin"), async (req, res) => {
@@ -242,19 +185,12 @@ app.post("/api/admin/users/:userId/password-reset-link", requireAuth, requireRol
   }
 
   const userId = String(req.params.userId);
-  let user = mongoose.connection.readyState === 1 ? await UserModel.findById(userId) : null;
-  const demoUser = demoUsers.find((item) => item.id === userId);
-  if (!user && demoUser && mongoose.connection.readyState === 1) {
-    user = await UserModel.findOneAndUpdate(
-      { email:demoUser.email },
-      { $setOnInsert:{ name:demoUser.name, email:demoUser.email, passwordHash:demoUser.passwordHash, role:demoUser.role, avatar:demoUser.avatar, status:"active" } },
-      { upsert:true, new:true },
-    );
-  }
-  if (!user && !demoUser) { res.status(404).json({ message:"User not found" }); return; }
-  const targetUser = user ?? demoUser;
+  const user = mongoose.connection.readyState === 1 && mongoose.isValidObjectId(userId) ? await UserModel.findById(userId) : null;
+  const memoryUser = memoryUsers.find((item) => item.id === userId);
+  if (!user && !memoryUser) { res.status(404).json({ message:"User not found" }); return; }
+  const targetUser = user ?? memoryUser;
   if (!targetUser) { res.status(404).json({ message:"User not found" }); return; }
-  const resetUserId = user ? user._id.toString() : userId;
+  const resetUserId = user ? user._id.toString() : memoryUser?.id ?? userId;
 
   const rawToken = crypto.randomBytes(32).toString("base64url");
   const tokenHash = crypto.createHash("sha256").update(rawToken).digest("hex");
@@ -263,8 +199,8 @@ app.post("/api/admin/users/:userId/password-reset-link", requireAuth, requireRol
     await PasswordResetTokenModel.deleteMany({ userId:resetUserId });
     await PasswordResetTokenModel.create({ tokenHash, userId:resetUserId, expiresAt });
   } else {
-    for (const [hash, record] of demoResetTokens) if (record.userId===resetUserId) demoResetTokens.delete(hash);
-    demoResetTokens.set(tokenHash,{ userId:resetUserId, expiresAt:expiresAt.getTime() });
+    for (const [hash, record] of memoryResetTokens) if (record.userId===resetUserId) memoryResetTokens.delete(hash);
+    memoryResetTokens.set(tokenHash,{ userId:resetUserId, expiresAt:expiresAt.getTime() });
   }
 
   const resetUrl = new URL("/", normalizedAppOrigin);
@@ -288,14 +224,14 @@ app.post("/api/admin/users/:userId/password-reset-link", requireAuth, requireRol
     });
     if (!emailResponse.ok) {
       await PasswordResetTokenModel.deleteOne({ tokenHash });
-      demoResetTokens.delete(tokenHash);
+      memoryResetTokens.delete(tokenHash);
       res.status(502).json({ message:"Email provider could not deliver the reset link. Check the Resend sender configuration and try again." });
       return;
     }
     res.status(201).json({ message:`Password reset link sent to ${targetUser.email}`, delivery:"sent", expiresInMinutes:30 });
   } catch (error) {
     await PasswordResetTokenModel.deleteOne({ tokenHash });
-    demoResetTokens.delete(tokenHash);
+    memoryResetTokens.delete(tokenHash);
     console.error("Password reset email delivery failed", error);
     res.status(502).json({ message:"Email delivery failed. Check the server connection and try again." });
   }
@@ -310,17 +246,17 @@ app.post("/api/auth/reset-password", async (req, res) => {
     const resetToken = await PasswordResetTokenModel.findOneAndDelete({ tokenHash, expiresAt:{ $gt:new Date() } });
     userId = resetToken?.userId;
   } else {
-    const resetToken = demoResetTokens.get(tokenHash);
+    const resetToken = memoryResetTokens.get(tokenHash);
     if (resetToken && resetToken.expiresAt>Date.now()) userId=resetToken.userId;
-    demoResetTokens.delete(tokenHash);
+    memoryResetTokens.delete(tokenHash);
   }
   if (!userId) { res.status(400).json({ message:"This password reset link is invalid, expired, or already used" }); return; }
   const passwordHash = bcrypt.hashSync(parsed.data.password,10);
   if (mongoose.connection.readyState === 1) {
-    const updated = await UserModel.findByIdAndUpdate(userId,{ passwordHash },{ new:true });
+    const updated = mongoose.isValidObjectId(userId) ? await UserModel.findByIdAndUpdate(userId,{ passwordHash },{ new:true }) : null;
     if (!updated) { res.status(400).json({ message:"The account for this reset link no longer exists" }); return; }
   } else {
-    const user = demoUsers.find((item)=>item.id===userId);
+    const user = memoryUsers.find((item)=>item.id===userId);
     if (!user) { res.status(400).json({ message:"The account for this reset link no longer exists" }); return; }
     user.passwordHash=passwordHash;
   }
@@ -353,8 +289,12 @@ app.get("/api/subjects", (req, res) => {
 });
 
 app.get("/api/reels", requireAuth, (req: AuthRequest, res) => {
-  const subjectId = String(req.query.subjectId ?? "physics");
-  const batchId = String(req.query.batchId ?? "batch-10-science");
+  if (!req.query.subjectId || !req.query.batchId) {
+    res.json({ data:[], nextReel:null, completedCount:0, remainingCount:0 });
+    return;
+  }
+  const subjectId = String(req.query.subjectId);
+  const batchId = String(req.query.batchId);
   const progress = reelProgress.get(`${req.user?.id}:${batchId}:${subjectId}`) ?? [];
   const completedIds = new Set(progress.filter((item) => item.completed).map((item) => item.reelId));
   const eligible = reels.filter((item) => item.batchId === batchId && item.subjectId === subjectId).sort((a, b) => a.sequenceNumber - b.sequenceNumber);
@@ -415,15 +355,13 @@ app.get("/api/tests", requireAuth, (_req, res) => res.json({ data:tests }));
 app.get("/api/tests/:testId", requireAuth, (req, res) => {
   const test = tests.find((item) => item.id === req.params.testId);
   if (!test) { res.status(404).json({message:"Test not found"}); return; }
-  res.json({ data:test, questions:[
-    { id:"q-1", type:"mcq", text:"Which quantity is a vector?", options:["Speed","Distance","Velocity","Time"], answerIndex:2, marks:1 },
-    { id:"q-2", type:"true_false", text:"Mass remains constant everywhere.", options:["True","False"], answerIndex:0, marks:1 },
-  ] });
+  res.json({ data:test });
 });
 app.post("/api/tests/:testId/submit", requireAuth, (req, res) => {
+  if (!tests.some((item) => item.id === req.params.testId)) { res.status(404).json({message:"Test not found"}); return; }
   const parsed = z.object({ answers:z.record(z.string(), z.union([z.string(),z.number(),z.boolean()])) }).safeParse(req.body);
   if (!parsed.success) { res.status(400).json({message:"Invalid submission"}); return; }
-  res.json({ data:{ submissionId:`submission-${Date.now()}`, score:2, maxScore:2, status:"evaluated", objectiveScore:2, descriptivePending:false } });
+  res.status(501).json({message:"Test submission storage and scoring are not configured"});
 });
 app.get("/api/live-classes", requireAuth, (_req, res) => res.json({ data:liveClasses }));
 app.post("/api/live-classes", requireAuth, requireRole("teacher","admin"), (req, res) => {
@@ -434,7 +372,7 @@ app.post("/api/live-classes", requireAuth, requireRole("teacher","admin"), (req,
   res.status(201).json({data:liveClass});
 });
 app.get("/api/payments", requireAuth, (req:AuthRequest, res) => {
-  res.json({ data:req.user?.role==="admin"?payments:payments.filter(item=>item.studentId==="student-1") });
+  res.json({ data:req.user?.role==="admin"?payments:payments.filter(item=>item.studentId===req.user?.id) });
 });
 app.post("/api/payments/verify", requireAuth, requireRole("student"), (req, res) => {
   const parsed = z.object({ razorpayOrderId:z.string(), razorpayPaymentId:z.string(), razorpaySignature:z.string(), batchId:z.string() }).safeParse(req.body);
@@ -447,11 +385,7 @@ app.get("/api/dashboard", requireAuth, (req: AuthRequest, res) => {
   const role = req.user?.role ?? "student";
   res.json({
     role,
-    stats: role === "admin"
-      ? { students: 2486, teachers: 42, batches: 18, revenue: 842400 }
-      : role === "teacher"
-        ? { batches: 6, subjects: 12, students: 486, pendingReviews: 18 }
-        : { batches: 3, lecturesCompleted: 72, reelsCompleted: 20, averageScore: 86 },
+    stats: { batches:batches.length, subjects:subjects.length, lectures:lectures.length, reels:reels.length, tests:tests.length, liveClasses:liveClasses.length, payments:payments.length, notifications:notifications.length },
   });
 });
 
@@ -466,10 +400,10 @@ async function start() {
       await mongoose.connect(process.env.MONGODB_URI);
       console.log("MongoDB connected");
     } catch (error) {
-      console.warn("MongoDB unavailable; running in demo mode", error instanceof Error ? error.message : "");
+      console.error("MongoDB connection failed; running with temporary in-memory account storage", error instanceof Error ? error.message : "");
     }
   } else {
-    console.log("MONGODB_URI not set; running in demo mode");
+    console.warn("MONGODB_URI not set; accounts and content will not persist across restarts");
   }
   app.listen(port, "0.0.0.0", () => console.log(`API listening on http://localhost:${port}`));
 }

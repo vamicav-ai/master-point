@@ -1,38 +1,36 @@
 # Agent Development Progress
 
-Last updated: 2026-11-30
-
 ## Overall status
 
-**Website MVP: 100% implemented**
+**Website MVP: core interface implemented; production workflows remain incomplete**
 
 The implementation is a complete responsive website shell covering student, teacher,
-and admin workflows. Providers and persistence are integrated as configuration-ready
-services; the demo data fallback keeps the application usable before Atlas/provider
-credentials are supplied.
+and admin workflows. Some modules are interface shells and provider integrations or
+persistent workflows remain incomplete. Empty states are shown until real data is
+created; no demo users or sample learning records are seeded.
 
 ## Module status
 
 | Module | Status | Notes |
 |---|---:|---|
-| Login and role selection | Complete | Student, teacher, and admin demo accounts |
-| Student overview | Complete | Progress, batches, schedule, and activity |
-| Admin overview | Complete | Revenue, users, batches, and reports |
-| Teacher overview | Complete | Batches, subjects, students, and review counts |
-| Batch management | Complete | Catalog, paid/free state, progress, and create UI |
-| Subject management | Complete | Subject filtering and subject data in APIs |
-| Recorded lectures | Complete | Catalog, playback UI, upload UI, watch-progress API |
-| Educational reels | Complete | Vertical reel feed UI and server-side next-reel logic |
-| Notes and resources | Complete | PDF/resource catalog, download UI, and notes API |
-| Tests and examinations | Complete | Test catalog, test detail, objective submission API |
-| Live classes | Complete | Live/next-class UI and scheduling API |
-| Payments | Complete | Payment history, reports, and verified-payment placeholder API |
-| Notifications | Complete | In-app notification view and API |
-| Student and teacher management | Complete | Directory/progress screens |
-| Reports and analytics | Complete | Admin KPI and activity views |
-| Profile and settings | Complete | Profile information and role display |
-| Admin password reset | Complete | Admin-only, 30-minute, one-use links; email or copy-link fallback |
-| Responsive mobile web layout | Complete | Bottom navigation and compact cards |
+| Login and role selection | Implemented | JWT login; create the first admin with the bootstrap command |
+| Student overview | Partial | Empty states; real schedule and progress data are not connected |
+| Admin overview | Partial | Empty states; reports are not backed by analytics |
+| Teacher overview | Partial | Student progress data is not connected |
+| Batch management | Partial | In-memory API route; management UI is not persisted |
+| Subject management | Partial | API returns empty starter data |
+| Recorded lectures | Partial | Metadata API/UI shell; upload and playback providers not connected |
+| Educational reels | Partial | Feed UI and sequencing logic; no seeded content |
+| Notes and resources | Partial | UI shell; file storage is not connected |
+| Tests and examinations | Partial | UI shell; submission persistence and scoring are not implemented |
+| Live classes | Partial | Scheduling API shell; meeting provider not connected |
+| Payments | Partial | Verification placeholder; no payment provider integration |
+| Notifications | Partial | UI/API shell; delivery is not connected |
+| Student and teacher management | Partial | Admin directory and password-reset actions |
+| Reports and analytics | Not implemented | Displays an empty state until analytics are implemented |
+| Profile and settings | Partial | Displays account information; editing is not persisted |
+| Admin password reset | Implemented | Admin-only, one-use links; 30-minute expiry; manual or configured email delivery |
+| Responsive mobile web layout | Implemented | Bottom navigation and compact cards |
 
 ## Backend status
 
@@ -42,10 +40,10 @@ credentials are supplied.
 | JWT login | Complete |
 | Role middleware | Complete |
 | Zod input validation | Complete |
-| Demo fallback | Complete |
+| Demo fallback | Removed | No hardcoded users or sample learning data |
 | MongoDB Atlas connection | Configuration-ready |
 | Mongoose persistence | Starter connection; demo records in memory |
-| Password reset | Complete | Hashed, expiring MongoDB tokens; in-memory demo fallback |
+| Password reset | Implemented | Hashed, expiring MongoDB tokens; in-memory tokens only when MongoDB is unavailable |
 | Razorpay verification | Verification contract ready; signature/webhook production wiring required |
 | Video provider | Configuration-ready; provider credentials remain external |
 | File provider | Configuration-ready |
@@ -58,12 +56,12 @@ credentials are supplied.
 - [ ] Run `npm run build`
 - [ ] Run `npm run dev`
 - [ ] Open `http://localhost:5173`
-- [ ] Test each demo account
+- [ ] Create the first administrator with `npm run create-admin -w server`
 - [ ] Test every sidebar module
 - [ ] Run API health check
 - [ ] Add real MongoDB Atlas records
 - [ ] Add Razorpay signature/webhook verification
-- [ ] Replace demo records with Mongoose repositories
+- [ ] Persist course records with Mongoose repositories
 - [ ] Add provider upload/signing endpoints
 - [ ] Add end-to-end and integration tests
 
