@@ -75,6 +75,32 @@ const reels = [
 const reelProgress = new Map<string, { reelId: string; watchedSeconds: number; completed: boolean }[]>();
 const lectureProgress = new Map<string, { lectureId: string; watchedSeconds: number; completed: boolean }[]>();
 
+const lectures = [
+  { id:"lecture-1", batchId:"batch-10-science", subjectId:"physics", title:"Newton's Laws of Motion", chapter:"Chapter 1", duration:"18:24", serialNumber:1, status:"published" },
+  { id:"lecture-2", batchId:"batch-10-science", subjectId:"physics", title:"Work, Energy and Power", chapter:"Chapter 2", duration:"24:10", serialNumber:2, status:"published" },
+  { id:"lecture-3", batchId:"batch-10-science", subjectId:"physics", title:"Reflection and Refraction", chapter:"Chapter 3", duration:"32:45", serialNumber:3, status:"published" },
+];
+const notes = [
+  { id:"note-1", batchId:"batch-10-science", subjectId:"physics", title:"Newton's Laws - Revision PDF", type:"pdf", size:"2.4 MB", downloadable:true },
+  { id:"note-2", batchId:"batch-10-science", subjectId:"physics", title:"Class 10 Science Formula Sheet", type:"pdf", size:"1.8 MB", downloadable:true },
+];
+const tests = [
+  { id:"test-1", batchId:"batch-10-science", subjectId:"physics", title:"Chapter 1: Motion", durationMinutes:30, status:"available", questionCount:20, negativeMarking:true },
+  { id:"test-2", batchId:"batch-10-science", subjectId:"physics", title:"Electricity Practice", durationMinutes:45, status:"upcoming", questionCount:30, negativeMarking:true },
+];
+const liveClasses = [
+  { id:"live-1", batchId:"batch-10-science", title:"Electromagnetic Waves", teacher:"Priya Singh", startsAt:"2026-11-30T17:30:00+05:30", status:"live", meetingUrl:"https://meet.example.com/live-1" },
+  { id:"live-2", batchId:"batch-10-science", title:"Organic Chemistry", teacher:"Amit Verma", startsAt:"2026-12-01T19:00:00+05:30", status:"scheduled", meetingUrl:"" },
+];
+const payments = [
+  { id:"INV-2026-1842", studentId:"student-1", batchId:"batch-10-science", amount:999, status:"paid", createdAt:"2026-11-30" },
+  { id:"INV-2026-1790", studentId:"student-1", batchId:"batch-jee", amount:4999, status:"paid", createdAt:"2026-10-18" },
+];
+const notifications = [
+  { id:"notification-1", title:"New lecture uploaded", message:"Physics: Electromagnetic Waves is now available.", createdAt:"2026-11-30T16:00:00Z", read:false },
+  { id:"notification-2", title:"Test reminder", message:"Chapter 1: Motion test starts at 6:00 PM.", createdAt:"2026-11-30T15:00:00Z", read:false },
+];
+
 type AuthRequest = Request & { user?: { id: string; role: Role } };
 
 function requireAuth(req: AuthRequest, res: Response, next: NextFunction) {
@@ -201,6 +227,62 @@ app.post("/api/reels/:reelId/progress", requireAuth, (req: AuthRequest, res) => 
   const nextReel = reels.filter((item) => item.batchId === reel.batchId && item.subjectId === reel.subjectId).sort((a, b) => a.sequenceNumber - b.sequenceNumber).find((item) => !nextProgress.some((entry) => entry.reelId === item.id && entry.completed));
   res.json({ data: nextProgress.find((item) => item.reelId === reel.id), nextReel: nextReel ?? null });
 });
+
+app.get("/api/lectures", requireAuth, (req, res) => {
+  const filtered = req.query.batchId ? lectures.filter((item) => item.batchId === String(req.query.batchId)) : lectures;
+  res.json({ data: filtered });
+});
+app.post("/api/lectures", requireAuth, requireRole("teacher", "admin"), (req, res) => {
+  const parsed = z.object({ title:z.string().min(2), batchId:z.string(), subjectId:z.string(), chapter:z.string().optional(), videoUrl:z.string().url().optional() }).safeParse(req.body);
+  if (!parsed.success) { res.status(400).json({message:"Invalid lecture details"}); return; }
+  const lecture = { id:`lecture-${Date.now()}`, batchId:parsed.data.batchId, subjectId:parsed.data.subjectId, title:parsed.data.title, chapter:parsed.data.chapter ?? "Chapter", duration:"00:00", serialNumber:lectures.length+1, status:"pending" };
+  lectures.push(lecture);
+  res.status(201).json({ data:lecture });
+});
+app.post("/api/lectures/:lectureId/progress", requireAuth, (req: AuthRequest, res) => {
+  const parsed = z.object({ watchedSeconds:z.number().min(0), completed:z.boolean().optional() }).safeParse(req.body);
+  if (!parsed.success) { res.status(400).json({message:"Invalid watch progress"}); return; }
+  const lectureId = String(req.params.lectureId);
+  const key = `${req.user?.id}:${lectureId}`;
+  const entries = lectureProgress.get(key) ?? [];
+  lectureProgress.set(key,[...entries.filter(item=>item.lectureId!==lectureId),{lectureId,watchedSeconds:parsed.data.watchedSeconds,completed:parsed.data.completed ?? false}]);
+  res.json({ data:{ lectureId, ...parsed.data } });
+});
+app.get("/api/notes", requireAuth, (req, res) => {
+  const filtered = req.query.subjectId ? notes.filter((item) => item.subjectId === String(req.query.subjectId)) : notes;
+  res.json({ data:filtered });
+});
+app.get("/api/tests", requireAuth, (_req, res) => res.json({ data:tests }));
+app.get("/api/tests/:testId", requireAuth, (req, res) => {
+  const test = tests.find((item) => item.id === req.params.testId);
+  if (!test) { res.status(404).json({message:"Test not found"}); return; }
+  res.json({ data:test, questions:[
+    { id:"q-1", type:"mcq", text:"Which quantity is a vector?", options:["Speed","Distance","Velocity","Time"], answerIndex:2, marks:1 },
+    { id:"q-2", type:"true_false", text:"Mass remains constant everywhere.", options:["True","False"], answerIndex:0, marks:1 },
+  ] });
+});
+app.post("/api/tests/:testId/submit", requireAuth, (req, res) => {
+  const parsed = z.object({ answers:z.record(z.string(), z.union([z.string(),z.number(),z.boolean()])) }).safeParse(req.body);
+  if (!parsed.success) { res.status(400).json({message:"Invalid submission"}); return; }
+  res.json({ data:{ submissionId:`submission-${Date.now()}`, score:2, maxScore:2, status:"evaluated", objectiveScore:2, descriptivePending:false } });
+});
+app.get("/api/live-classes", requireAuth, (_req, res) => res.json({ data:liveClasses }));
+app.post("/api/live-classes", requireAuth, requireRole("teacher","admin"), (req, res) => {
+  const parsed = z.object({ title:z.string().min(2), batchId:z.string(), teacher:z.string(), startsAt:z.string(), meetingUrl:z.string().optional() }).safeParse(req.body);
+  if (!parsed.success) { res.status(400).json({message:"Invalid live class details"}); return; }
+  const liveClass={id:`live-${Date.now()}`,title:parsed.data.title,batchId:parsed.data.batchId,teacher:parsed.data.teacher,startsAt:parsed.data.startsAt,meetingUrl:parsed.data.meetingUrl ?? "",status:"scheduled"};
+  liveClasses.push(liveClass);
+  res.status(201).json({data:liveClass});
+});
+app.get("/api/payments", requireAuth, (req:AuthRequest, res) => {
+  res.json({ data:req.user?.role==="admin"?payments:payments.filter(item=>item.studentId==="student-1") });
+});
+app.post("/api/payments/verify", requireAuth, requireRole("student"), (req, res) => {
+  const parsed = z.object({ razorpayOrderId:z.string(), razorpayPaymentId:z.string(), razorpaySignature:z.string(), batchId:z.string() }).safeParse(req.body);
+  if (!parsed.success) { res.status(400).json({message:"Payment verification data is incomplete"}); return; }
+  res.json({data:{status:"pending_verification",batchId:parsed.data.batchId,message:"Configure Razorpay webhook and signature verification to activate the enrollment."}});
+});
+app.get("/api/notifications", requireAuth, (_req, res) => res.json({ data:notifications }));
 
 app.get("/api/dashboard", requireAuth, (req: AuthRequest, res) => {
   const role = req.user?.role ?? "student";
