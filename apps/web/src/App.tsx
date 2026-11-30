@@ -133,7 +133,16 @@ function SettingsView({user}:{user:User}) {
 }
 
 function App() {
-  const [user,setUser]=useState<User|null>(()=>{const saved=localStorage.getItem("masterpoint_user");return saved?JSON.parse(saved) as User:null});
+  const directLogin = new URLSearchParams(window.location.search).get("login") === "1";
+  const [user,setUser]=useState<User|null>(()=> {
+    if (directLogin) {
+      localStorage.removeItem("masterpoint_token");
+      localStorage.removeItem("masterpoint_user");
+      return null;
+    }
+    const saved=localStorage.getItem("masterpoint_user");
+    return saved?JSON.parse(saved) as User:null;
+  });
   const [activeNav,setActiveNav]=useState("Overview");
   const [batches,setBatches]=useState<Batch[]>(defaultBatches);
   useEffect(()=>{if(!user)return;apiRequest<{data:Batch[]}>("/api/batches").then(result=>setBatches(result.data)).catch(()=>setBatches(defaultBatches))},[user]);
