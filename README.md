@@ -1,7 +1,7 @@
 # Master Point - Online Classes Platform
 
-A modern monorepo for a complete online learning platform: responsive React website,
-Node.js API, MongoDB models, and Expo Android/iOS app.
+A monorepo for an online learning platform with a responsive React website, Node.js
+API, MongoDB-backed accounts, and an Expo Android/iOS client shell.
 
 ## Applications
 
@@ -19,18 +19,22 @@ npm run dev
 
 The web app runs on `http://localhost:5173`; the API runs on `http://localhost:5000`.
 
-## Features in this MVP
+## Current feature status
 
-- Role-based JWT authentication
-- Student, teacher, and admin dashboards
-- Batch and subject management
-- Recorded lecture metadata and watch progress
-- Vertical educational reel feed with server-calculated next reel
-- Enrollment and payment-ready APIs
-- MongoDB-backed accounts and empty states until real course data is added
-- Admin-managed student and teacher account creation
-- Responsive Tailwind-ready React interface
-- Expo mobile client shell
+The web app provides role-specific workflows. Admins can create and manage users,
+create batches, assign teachers and students, and send notifications. Teachers can
+manage learning content and live-class schedules for assigned batches, and review
+their student roster and progress. Students can enroll in free batches, access
+assigned learning content, record progress, take scored tests, view notifications,
+and use paid batch checkout when Razorpay is configured.
+
+The API enforces role and batch access, and persists accounts, batches, and learning
+records in MongoDB when connected; local development can use the in-memory fallback.
+Razorpay checkout signatures and captured payment status are verified before paid
+enrollment; webhook-based reconciliation still needs to be added.
+Video/file uploads, email/push delivery, and meeting-provider integrations still
+require provider setup and implementation. The Expo app is currently a client shell,
+not a feature-complete mobile client.
 
 ## Create the first administrator
 
@@ -57,3 +61,27 @@ directory, where the admin can generate a password-reset link for the user.
 
 Configure providers using `.env.example`: MongoDB Atlas, Razorpay, Bunny/Mux,
 Cloudinary, Resend, FCM, and meeting providers. Never commit real secrets.
+
+## Production deployment
+
+The API requires MongoDB and strong, separate JWT secrets in production. It exits
+instead of serving with temporary in-memory account storage when the database is
+unavailable. The Render health check uses `/api/health/ready`.
+
+1. Create a MongoDB Atlas database and allow connections from your API host. Use its
+   connection string as `MONGODB_URI`.
+2. Deploy the repository's `render.yaml` service to Render. Set `APP_URL` to the
+   HTTPS website origin and `CORS_ORIGIN` to the matching HTTPS origin (multiple
+   origins may be comma-separated). Render generates the JWT secrets.
+3. Create a Vercel project with the root directory set to `apps/web`, build command
+   `npm run build`, and output directory `dist`. Set `VITE_API_URL` to the deployed
+   API origin, with no trailing slash, then redeploy.
+4. Create the initial administrator using the bootstrap steps above. Remove the
+   bootstrap password from the deployment environment when finished.
+5. Add provider credentials only in the hosting provider's secret environment
+   settings. Never commit them or send them in chat.
+
+`npm run build`, `npm test`, and `npm run lint` are the local verification commands.
+The Render blueprint currently uses its free instance plan; select a paid instance
+if production uptime without cold starts is required. Deployment still requires
+your hosting and database accounts, domain, and provider credentials.

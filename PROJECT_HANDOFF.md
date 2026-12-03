@@ -47,7 +47,7 @@ Never commit `.env` or real secret values.
 The API loads the repository-root `.env` file explicitly, including when started
 through the `server` workspace command.
 
-Required for normal API operation:
+Required for local API operation:
 
 - `PORT`
 - `JWT_ACCESS_SECRET`
@@ -56,6 +56,14 @@ Required for normal API operation:
 - `APP_URL` (base URL inserted into password-reset links)
 - `BOOTSTRAP_ADMIN_EMAIL`, `BOOTSTRAP_ADMIN_NAME`, and `BOOTSTRAP_ADMIN_PASSWORD`
   (only needed for the one-time initial admin creation command)
+
+In production, `MONGODB_URI`, `JWT_ACCESS_SECRET`, `JWT_REFRESH_SECRET`,
+`CORS_ORIGIN`, and `APP_URL` are mandatory. JWT secrets must be distinct and at
+least 32 characters. The API fails startup if production secrets or MongoDB are
+missing, and Render checks `/api/health/ready` before routing traffic. User accounts,
+password-reset tokens, batches, and learning records persist in MongoDB when
+connected; the generic learning-record model includes content, progress, submissions,
+payments, and notifications. Local development retains an in-memory fallback.
 
 Optional integrations:
 
@@ -127,24 +135,37 @@ Core endpoints:
 - `GET /api/admin/users` (admin only)
 - `POST /api/admin/users` (admin only; creates student or teacher accounts)
 - `POST /api/admin/users/:userId/password-reset-link` (admin only)
+- `PATCH /api/admin/users/:userId/status` (admin only)
 - `GET /api/batches`
-- `POST /api/batches`
+- `POST /api/batches` (admin only; persisted in MongoDB when connected)
+- `POST /api/batches/:batchId/assignments` (admin only)
+- `POST /api/batches/:batchId/enroll` (student enrollment)
 - `GET /api/subjects`
+- `POST /api/subjects`
 - `GET /api/lectures`
 - `POST /api/lectures`
 - `POST /api/lectures/:lectureId/progress`
 - `GET /api/reels`
+- `POST /api/reels`
 - `POST /api/reels/:reelId/progress`
 - `GET /api/notes`
+- `POST /api/notes`
 - `GET /api/tests`
+- `POST /api/tests`
 - `GET /api/tests/:testId`
 - `POST /api/tests/:testId/submit`
 - `GET /api/live-classes`
 - `POST /api/live-classes`
+- `GET /api/teacher/students` (teacher roster and progress)
 - `GET /api/payments`
+- `POST /api/payments/order`
 - `POST /api/payments/verify`
 - `GET /api/notifications`
+- `POST /api/notifications` (admin broadcast)
+- `POST /api/notifications/:notificationId/read`
+- `PUT /api/auth/me`
 - `GET /api/dashboard`
+- `GET /api/progress`
 
 Public account registration is disabled. The initial administrator is created with
 the one-time bootstrap command, then administrators create student and teacher
@@ -152,26 +173,13 @@ accounts from the user directory or the protected API route.
 
 ## 8. Basic-to-advanced continuation plan
 
-### Stage 1: Persistence
+### Stage 1: Persistence hardening
 
-Create Mongoose models for:
-
-- User and Profile
-- Session
-- Batch
-- Enrollment
-- Subject and Chapter
-- Lecture and LectureProgress
-- Reel and ReelProgress
-- Note
-- Test, Question, Submission
-- Payment
-- Attendance
-- LiveClass
-- Notification
-- Coupon
-
-Replace each demo array with repositories/services.
+The current API persists the role workflows through a generic MongoDB learning-record
+model plus dedicated user and batch models. For larger production deployments,
+consider splitting learning records into domain-specific collections and adding
+pagination, indexes, migrations, and audit history. Attendance, coupons, and richer
+enrollment lifecycle management remain future features.
 
 ### Stage 2: Authentication
 
@@ -203,9 +211,9 @@ Replace each demo array with repositories/services.
 ### Stage 5: Payments
 
 - Create Razorpay orders server-side
-- Verify the payment signature server-side
-- Process verified payment webhooks
-- Activate enrollment only after verified payment
+- Verify the checkout signature server-side
+- Confirm captured status with Razorpay and process verified webhooks
+- Activate enrollment only after provider-confirmed payment
 - Add refunds, coupons, receipts, and finance reports
 
 ### Stage 6: Testing

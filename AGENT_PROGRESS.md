@@ -2,33 +2,33 @@
 
 ## Overall status
 
-**Website MVP: core interface implemented; production workflows remain incomplete**
+**Role-based web/API workflows implemented; external provider integrations remain**
 
-The implementation is a complete responsive website shell covering student, teacher,
-and admin workflows. Some modules are interface shells and provider integrations or
-persistent workflows remain incomplete. Empty states are shown until real data is
-created; no demo users or sample learning records are seeded.
+Admins can manage users, batches, assignments, notifications, and reports. Teachers
+can create and manage content for assigned batches and review their students.
+Students can enroll in free batches, consume content, record progress, submit tests,
+and view notifications. No demo users or sample learning records are seeded.
 
 ## Module status
 
 | Module | Status | Notes |
 |---|---:|---|
 | Login and role selection | Implemented | JWT login; create the first admin with the bootstrap command |
-| Student overview | Partial | Empty states; real schedule and progress data are not connected |
-| Admin overview | Partial | Empty states; reports are not backed by analytics |
-| Teacher overview | Partial | Student progress data is not connected |
-| Batch management | Partial | In-memory API route; management UI is not persisted |
-| Subject management | Partial | API returns empty starter data |
-| Recorded lectures | Partial | Metadata API/UI shell; upload and playback providers not connected |
-| Educational reels | Partial | Feed UI and sequencing logic; no seeded content |
-| Notes and resources | Partial | UI shell; file storage is not connected |
-| Tests and examinations | Partial | UI shell; submission persistence and scoring are not implemented |
-| Live classes | Partial | Scheduling API shell; meeting provider not connected |
-| Payments | Partial | Verification placeholder; no payment provider integration |
-| Notifications | Partial | UI/API shell; delivery is not connected |
-| Student and teacher management | Partial | Admin can create student/teacher accounts and issue reset links; teacher progress is not connected |
-| Reports and analytics | Not implemented | Displays an empty state until analytics are implemented |
-| Profile and settings | Partial | Displays account information; editing is not persisted |
+| Student overview | Implemented | Schedule, enrolled batches, progress, and activity use API data |
+| Admin overview | Implemented | User/batch data and reports use API data |
+| Teacher overview | Implemented | Assigned-batch students and progress are connected |
+| Batch management | Implemented | Admin creates batches and assigns teachers/students; students can enroll |
+| Subject management | Implemented | Staff create and manage subjects for their batches |
+| Recorded lectures | Implemented | Staff create linked resources; students access content and record progress |
+| Educational reels | Implemented | Staff manage reels; students can view and record progress |
+| Notes and resources | Implemented | Staff manage resource links; students can access them |
+| Tests and examinations | Implemented | Staff create tests; students submit answers and receive scores |
+| Live classes | Implemented | Staff schedule classes; students see upcoming classes and meeting links |
+| Payments | Partial | Checkout signature and captured status verified; webhook reconciliation remains |
+| Notifications | Implemented | Admin broadcasts; users view and mark notifications read |
+| Student and teacher management | Implemented | Admin creates, assigns, and activates/deactivates accounts |
+| Reports and analytics | Implemented | Role-scoped progress and workflow counts |
+| Profile and settings | Implemented | Users can update their profile |
 | Admin password reset | Implemented | Admin-only, one-use links; 30-minute expiry; manual or configured email delivery |
 | Responsive mobile web layout | Implemented | Bottom navigation and compact cards |
 
@@ -42,9 +42,11 @@ created; no demo users or sample learning records are seeded.
 | Zod input validation | Complete |
 | Demo fallback | Removed | No hardcoded users or sample learning data |
 | MongoDB Atlas connection | Configuration-ready |
-| Mongoose persistence | Starter connection; demo records in memory |
+| Mongoose persistence | Users, reset tokens, batches, learning content, progress, payments, and notifications persist when MongoDB is connected |
 | Password reset | Implemented | Hashed, expiring MongoDB tokens; in-memory tokens only when MongoDB is unavailable |
-| Razorpay verification | Verification contract ready; signature/webhook production wiring required |
+| Production configuration | Implemented | Production refuses missing database/secrets and exposes a database readiness endpoint |
+| API automated tests | Implemented | Role workflow, access-control, and deployment-config tests |
+| Razorpay verification | Partial | Checkout signature and captured provider status verified; add webhook reconciliation |
 | Video provider | Configuration-ready; provider credentials remain external |
 | File provider | Configuration-ready |
 | Push and email | Configuration-ready |
@@ -53,7 +55,8 @@ created; no demo users or sample learning records are seeded.
 ## Verification checklist
 
 - [ ] Run `npm install`
-- [ ] Run `npm run build`
+- [x] Run `npm run build`
+- [x] Add and run API tests
 - [ ] Run `npm run dev`
 - [ ] Open `http://localhost:5173`
 - [ ] Create the first administrator with `npm run create-admin -w server`
@@ -69,11 +72,9 @@ created; no demo users or sample learning records are seeded.
 
 The following require real third-party accounts and secrets:
 
-1. MongoDB Atlas persistence
-2. Razorpay payment signature and webhook verification
-3. Bunny/Mux signed video playback
-4. Cloudinary/object-storage uploads
-5. Resend email delivery
-6. FCM push delivery
-7. A real meeting provider
-8. Production-only HTTPS and domain configuration
+1. Add Razorpay webhook reconciliation for payment lifecycle updates
+2. Bunny/Mux signed video playback
+3. Cloudinary/object-storage uploads
+4. Resend email and FCM push delivery
+5. Meeting-provider integration
+6. Production HTTPS/domain configuration and end-to-end testing against real provider accounts
