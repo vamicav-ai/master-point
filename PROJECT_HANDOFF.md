@@ -4,8 +4,8 @@
 
 This monorepo contains an online classes/LMS platform:
 
-- `apps/web/` - React + Vite student, teacher, and admin website
-- `apps/mobile/` - Expo Android/iOS application shell
+- `apps/web/` - React + Vite student, parent, teacher, and admin website
+- `apps/mobile/` - Expo Android/iOS application
 - `server/` - Node.js, Express, JWT, Zod, and Mongoose API
 - `.env.example` - Provider configuration template
 - `.github/workflows/ci.yml` - Build CI
@@ -63,7 +63,7 @@ least 32 characters. The API fails startup if production secrets or MongoDB are
 missing, and Render checks `/api/health/ready` before routing traffic. User accounts,
 password-reset tokens, batches, and learning records persist in MongoDB when
 connected; the generic learning-record model includes content, progress, submissions,
-payments, and notifications. Local development retains an in-memory fallback.
+attendance, payments, and notifications. Local development retains an in-memory fallback.
 
 Optional integrations:
 
@@ -125,6 +125,9 @@ The website uses role-specific navigation:
 - Profile/settings
 - Teacher: student progress
 - Admin: users and reports
+- Teacher/admin: attendance management and test marks
+- Student: own attendance and test marks
+- Parent: linked student's attendance and test marks
 
 ## 7. API map
 
@@ -133,7 +136,7 @@ Core endpoints:
 - `POST /api/auth/login`
 - `GET /api/auth/me`
 - `GET /api/admin/users` (admin only)
-- `POST /api/admin/users` (admin only; creates student or teacher accounts)
+- `POST /api/admin/users` (admin only; creates student/teacher accounts; students require linked parent account details)
 - `POST /api/admin/users/:userId/password-reset-link` (admin only)
 - `PATCH /api/admin/users/:userId/status` (admin only)
 - `GET /api/batches`
@@ -142,21 +145,39 @@ Core endpoints:
 - `POST /api/batches/:batchId/enroll` (student enrollment)
 - `GET /api/subjects`
 - `POST /api/subjects`
+- `POST /api/subjects/bulk` (teacher/admin; add multiple new or reused subjects to a batch)
 - `GET /api/lectures`
 - `POST /api/lectures`
+- `PATCH /api/lectures/:lectureId` (teacher/admin; assigned batches only)
+- `DELETE /api/lectures/:lectureId` (teacher/admin; assigned batches only)
 - `POST /api/lectures/:lectureId/progress`
 - `GET /api/reels`
 - `POST /api/reels`
+- `PATCH /api/reels/:reelId` (teacher/admin; assigned batches only)
+- `DELETE /api/reels/:reelId` (teacher/admin; assigned batches only)
 - `POST /api/reels/:reelId/progress`
 - `GET /api/notes`
 - `POST /api/notes`
+- `PATCH /api/notes/:noteId` (teacher/admin; assigned batches only)
+- `DELETE /api/notes/:noteId` (teacher/admin; assigned batches only)
 - `GET /api/tests`
 - `POST /api/tests`
+- `PATCH /api/tests/:testId` (teacher/admin; assigned batches only; optional `startAt`/`endAt` exam window)
+- `DELETE /api/tests/:testId` (teacher/admin; assigned batches only; removes submissions)
 - `GET /api/tests/:testId`
-- `POST /api/tests/:testId/submit`
+- `POST /api/tests/:testId/submit` (students; records up to three attempts with per-question answer review)
+- `GET /api/tests/:testId/my-submissions` (student; only their own attempt history, available after test closure)
+- `GET /api/tests/:testId/submissions` (teacher/admin; includes student names, attempt scores, and incorrect-answer explanations)
 - `GET /api/live-classes`
 - `POST /api/live-classes`
+- `PATCH /api/live-classes/:classId` (teacher/admin; assigned batches only)
+- `DELETE /api/live-classes/:liveClassId` (teacher/admin; assigned batches only)
 - `GET /api/teacher/students` (teacher roster and progress)
+- `GET /api/attendance` (staff roster for a batch/date with per-day sessions and present duration; students and parents receive only their own/linked records)
+- `PUT /api/attendance/:batchId/:studentId` (teacher/admin; toggle in/out and timestamp each session)
+- `GET /api/marks` (staff marks by authorized batch; students and parents receive only their own/linked marks)
+
+Tests require a teacher-provided explanation for each question. Correct answers and explanations are hidden from students until submission; afterward the student receives their score, attempt count, selected answers, correct answers, and explanations. Each of the student's three attempts is retained separately.
 - `GET /api/payments`
 - `POST /api/payments/order`
 - `POST /api/payments/verify`
@@ -169,7 +190,9 @@ Core endpoints:
 
 Public account registration is disabled. The initial administrator is created with
 the one-time bootstrap command, then administrators create student and teacher
-accounts from the user directory or the protected API route.
+accounts from the user directory or the protected API route. Creating a student
+requires the parent's name, email, and initial password; the API creates and links a
+parent login and stores its account ID on the student.
 
 ## 8. Basic-to-advanced continuation plan
 
@@ -178,7 +201,7 @@ accounts from the user directory or the protected API route.
 The current API persists the role workflows through a generic MongoDB learning-record
 model plus dedicated user and batch models. For larger production deployments,
 consider splitting learning records into domain-specific collections and adding
-pagination, indexes, migrations, and audit history. Attendance, coupons, and richer
+pagination, indexes, migrations, and audit history. Coupons and richer
 enrollment lifecycle management remain future features.
 
 ### Stage 2: Authentication

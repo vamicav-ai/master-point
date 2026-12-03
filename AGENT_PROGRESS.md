@@ -31,6 +31,7 @@ and view notifications. No demo users or sample learning records are seeded.
 | Profile and settings | Implemented | Users can update their profile |
 | Admin password reset | Implemented | Admin-only, one-use links; 30-minute expiry; manual or configured email delivery |
 | Responsive mobile web layout | Implemented | Bottom navigation and compact cards |
+| Expo mobile application | Implemented | Login, batches, lectures, reels, tests, profile, and notifications |
 
 ## Backend status
 

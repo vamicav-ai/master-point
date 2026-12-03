@@ -1,11 +1,11 @@
 # Master Point - Online Classes Platform
 
 A monorepo for an online learning platform with a responsive React website, Node.js
-API, MongoDB-backed accounts, and an Expo Android/iOS client shell.
+API, MongoDB-backed accounts, and an Expo Android/iOS client application.
 
 ## Applications
 
-- `apps/web` - Student, teacher, and admin web experience
+- `apps/web` - Student, parent, teacher, and admin web experience
 - `apps/mobile` - Expo mobile app
 - `server` - Express + Mongoose REST API
 
@@ -23,18 +23,21 @@ The web app runs on `http://localhost:5173`; the API runs on `http://localhost:5
 
 The web app provides role-specific workflows. Admins can create and manage users,
 create batches, assign teachers and students, and send notifications. Teachers can
-manage learning content and live-class schedules for assigned batches, and review
-their student roster and progress. Students can enroll in free batches, access
-assigned learning content, record progress, take scored tests, view notifications,
-and use paid batch checkout when Razorpay is configured.
+manage learning content, take attendance for assigned batches, track each student's
+check-in/check-out sessions and daily time present, and review student marks. Students
+can enroll in free batches, access assigned learning content, record progress, take
+scored tests, review their own answers and explanations after submission (even after
+a test closes), and save test reviews as PDF or Word documents. Students can view
+only their own attendance duration and marks. Linked parent accounts can view their
+child's attendance duration and marks.
 
 The API enforces role and batch access, and persists accounts, batches, and learning
 records in MongoDB when connected; local development can use the in-memory fallback.
 Razorpay checkout signatures and captured payment status are verified before paid
 enrollment; webhook-based reconciliation still needs to be added.
 Video/file uploads, email/push delivery, and meeting-provider integrations still
-require provider setup and implementation. The Expo app is currently a client shell,
-not a feature-complete mobile client.
+require provider setup and implementation. The Expo app now includes authenticated
+mobile login, batch, lecture, reel, test, attendance, profile, and notification workflows.
 
 ## Create the first administrator
 
@@ -54,8 +57,15 @@ self-registration is disabled.
 
 Admins can also create accounts through `POST /api/admin/users` with an admin
 bearer token and `name`, `email`, `password`, and `role` (`student` or `teacher`).
-Passwords must contain at least 10 characters. The created account appears in the
-directory, where the admin can generate a password-reset link for the user.
+Passwords must contain at least 10 characters. Student creation also requires a
+`parent` object containing the parent's `name`, `email`, and `password`; the API
+creates a linked parent login and returns its account ID. The created accounts appear
+in the directory, where the admin can generate password-reset links.
+
+Teachers and admins take attendance from the Attendance & marks page by selecting a
+batch and date, then toggling each student's status between Present and Out. Students
+see only their own attendance and test marks; parent accounts see only the linked
+student's records.
 
 ## External integrations
 
