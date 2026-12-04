@@ -37,6 +37,16 @@ function formatAttendanceDuration(seconds:number):string {
   return hours?`${hours}h ${minutes}m`:`${minutes}m`;
 }
 
+function formatTestTime(seconds:number):string {
+  const totalSeconds=Math.max(0,seconds);
+  const hours=Math.floor(totalSeconds/3600);
+  const minutes=Math.floor((totalSeconds%3600)/60);
+  const remainingSeconds=totalSeconds%60;
+  return hours
+    ? `${String(hours).padStart(2,"0")}:${String(minutes).padStart(2,"0")}:${String(remainingSeconds).padStart(2,"0")}`
+    : `${String(minutes).padStart(2,"0")}:${String(remainingSeconds).padStart(2,"0")}`;
+}
+
 function currentAttendanceDuration(row:AttendanceRow,now:number):number {
   const total=row.totalPresentSeconds??0;
   if(row.status!=="present"||row.date!==localDateKey())return total;
@@ -112,6 +122,32 @@ function getDrivePreviewUrl(url:string):string|undefined {
     return fileId?`https://drive.google.com/file/d/${encodeURIComponent(fileId)}/preview`:undefined;
   } catch {
     return undefined;
+  }
+}
+
+function getYouTubeEmbedUrl(url:string):string|undefined {
+  try {
+    const parsed=new URL(url);
+    const host=parsed.hostname.toLowerCase();
+    if(host==="youtu.be"){
+      const videoId=parsed.pathname.split("/").filter(Boolean)[0];
+      return videoId&&/^[\w-]{11}$/.test(videoId)?`https://www.youtube-nocookie.com/embed/${videoId}`:undefined;
+    }
+    if(host!=="youtube.com"&&!host.endsWith(".youtube.com")&&host!=="youtube-nocookie.com"&&!host.endsWith(".youtube-nocookie.com"))return undefined;
+    const videoId=parsed.searchParams.get("v")
+      ??parsed.pathname.match(/^\/(?:live|embed|shorts|v)\/([\w-]{11})(?:\/|$)/)?.[1];
+    return videoId&&/^[\w-]{11}$/.test(videoId)?`https://www.youtube-nocookie.com/embed/${videoId}`:undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+function isYouTubeUrl(url:string):boolean {
+  try {
+    const host=new URL(url).hostname.toLowerCase();
+    return host==="youtu.be"||host==="youtube.com"||host.endsWith(".youtube.com")||host==="youtube-nocookie.com"||host.endsWith(".youtube-nocookie.com");
+  } catch {
+    return false;
   }
 }
 
@@ -409,6 +445,9 @@ function ContentView({kind,user,batches}:{kind:ContentKind;user:User;batches:Bat
   const [error,setError]=useState("");
   const [notice,setNotice]=useState("");
   const [activeTest,setActiveTest]=useState<LearningItem|null>(null);
+  const [testDeadlineAt,setTestDeadlineAt]=useState<number|null>(null);
+  const [testSecondsRemaining,setTestSecondsRemaining]=useState(0);
+  const [liveClassClock,setLiveClassClock]=useState(()=>Date.now());
   const [answers,setAnswers]=useState<Record<string,number>>({});
   const [testResult,setTestResult]=useState<{title:string;result:TestResult}|null>(null);
   const [studentReport,setStudentReport]=useState<{title:string;submissions:SubmissionView[]}|null>(null);
@@ -437,6 +476,20 @@ function ContentView({kind,user,batches}:{kind:ContentKind;user:User;batches:Bat
   },[batchId,kind,subjectId]);
 
   useEffect(()=>{
+    if(!activeTest||testDeadlineAt===null)return;
+    const interval=window.setInterval(
+      ()=>setTestSecondsRemaining(Math.max(0,Math.ceil((testDeadlineAt-Date.now())/1000))),
+      1000,
+    );
+    return ()=>window.clearInterval(interval);
+  },[activeTest,testDeadlineAt]);
+
+  useEffect(()=>{
+    const interval=window.setInterval(()=>setLiveClassClock(Date.now()),30_000);
+    return ()=>window.clearInterval(interval);
+  },[]);
+
+  useEffect(()=>{
     if(!batchId||(kind==="reels"&&!subjectId)){setItems([]);return}
     const query=kind==="reels"
       ?`?batchId=${encodeURIComponent(batchId)}&subjectId=${encodeURIComponent(subjectId)}`
@@ -449,7 +502,13 @@ function ContentView({kind,user,batches}:{kind:ContentKind;user:User;batches:Bat
     ]).then(([result,progressResult])=>{
       const sortedItems=kind==="lectures"
         ?[...result.data].sort((a,b)=>(a.serialNumber??0)-(b.serialNumber??0)||a.title.localeCompare(b.title))
-        :result.data;
+        :kind==="live-classes"
+          ?[...result.data].sort((a,b)=>{
+            const aEnd=Date.parse(a.startsAt??"")+(a.durationMinutes??60)*60_000;
+            const bEnd=Date.parse(b.startsAt??"")+(b.durationMinutes??60)*60_000;
+            return Number(aEnd<=Date.now())-Number(bEnd<=Date.now())||Date.parse(a.startsAt??"")-Date.parse(b.startsAt??"");
+          })
+          :result.data;
       setItems(sortedItems);
       if(kind==="lectures"&&user.role==="student"){
         const progressById=Object.fromEntries(progressResult.data
@@ -481,7 +540,7 @@ function ContentView({kind,user,batches}:{kind:ContentKind;user:User;batches:Bat
           endAt:testEndAt?new Date(testEndAt).toISOString():null,
         };
       }
-      if(kind==="live-classes")payload={...payload,startsAt:new Date(startsAt).toISOString(),meetingUrl:resourceUrl};
+      if(kind==="live-classes")payload={...payload,startsAt:new Date(startsAt).toISOString(),durationMinutes:Number(duration),meetingUrl:resourceUrl};
       const result=await apiRequest<{data:LearningItem;submissionsReset?:boolean}>(
         editingItem?`${settings.endpoint}/${encodeURIComponent(editingItem.id)}`:settings.endpoint,
         {method:editingItem?"PATCH":"POST",body:JSON.stringify(payload)},
@@ -494,7 +553,7 @@ function ContentView({kind,user,batches}:{kind:ContentKind;user:User;batches:Bat
       setTestStartAt("");setTestEndAt("");
       setNotice(editingItem
         ?`Changes saved.${result.submissionsReset?" Existing test submissions were cleared because its questions changed.":""}`
-        :`${settings.title.slice(0,-1)} saved.`);
+        :kind==="live-classes"?"Live class scheduled.":`${settings.title.slice(0,-1)} saved.`);
     } catch(failure) {setError(failure instanceof Error?failure.message:`Could not save ${settings.title.toLowerCase()}`)}
     finally {setLoading(false)}
   }
@@ -505,7 +564,7 @@ function ContentView({kind,user,batches}:{kind:ContentKind;user:User;batches:Bat
     setTitle(item.title);setChapter(item.description??item.chapter??"");
     setResourceUrl(item.videoUrl??item.resourceUrl??item.meetingUrl??"");
     setStartsAt(dateTimeInputValue(item.startsAt));
-    setDuration(String(item.durationMinutes??item.duration??30));
+    setDuration(String(item.durationMinutes??item.duration??(kind==="live-classes"?60:30)));
     setSequenceNumber(String(item.sequenceNumber??1));
     setTestStartAt(dateTimeInputValue(item.startAt));
     setTestEndAt(dateTimeInputValue(item.endAt));
@@ -520,7 +579,7 @@ function ContentView({kind,user,batches}:{kind:ContentKind;user:User;batches:Bat
   function openCreateForm() {
     setEditingItem(null);setFormOpen(true);setError("");setNotice("");
     setTitle("");setChapter("");setResourceUrl("");setStartsAt("");
-    setDuration("30");setSequenceNumber("1");setTestStartAt("");setTestEndAt("");
+    setDuration(kind==="live-classes"?"60":"30");setSequenceNumber("1");setTestStartAt("");setTestEndAt("");
     setQuestionsJson('[{"prompt":"Example question","options":["Option A","Option B"],"correctOption":0,"points":1,"explanation":"Explain why the correct option is right."}]');
   }
 
@@ -538,6 +597,8 @@ function ContentView({kind,user,batches}:{kind:ContentKind;user:User;batches:Bat
       setTestAlert({title:"Test closed",message:"The scheduled end time has passed, so you can no longer start or submit this test. You can still review and download your previous attempts."});
       return;
     }
+    const deadlineAt=now+(item.durationMinutes??30)*60_000;
+    setTestDeadlineAt(deadlineAt);setTestSecondsRemaining(Math.ceil((deadlineAt-now)/1000));
     setError("");setTestAlert(null);setTestResult(null);setStudentReport(null);setActiveTest(item);setAnswers({});
   }
 
@@ -552,7 +613,7 @@ function ContentView({kind,user,batches}:{kind:ContentKind;user:User;batches:Bat
         ...item,attemptsUsed:(item.attemptsUsed??0)+1,attemptsRemaining:result.data.attemptsRemaining,
       }:item));
       setNotice(`Test submitted. Score: ${result.data.score} / ${result.data.maxScore}. ${result.data.attemptsRemaining} attempt${result.data.attemptsRemaining===1?"":"s"} remaining.`);
-      setActiveTest(null);setAnswers({});
+      setActiveTest(null);setTestDeadlineAt(null);setAnswers({});
     } catch(failure) {
       setTestAlert({title:"Could not submit test",message:failure instanceof Error?failure.message:"Please try submitting again."});
     }
@@ -682,7 +743,7 @@ function ContentView({kind,user,batches}:{kind:ContentKind;user:User;batches:Bat
         delete next[item.id];
         return next;
       });
-      if(activeTest?.id===item.id)setActiveTest(null);
+      if(activeTest?.id===item.id){setActiveTest(null);setTestDeadlineAt(null);}
       if(activeLectureId===item.id){
         const nextLecture=items.find(entry=>entry.id!==item.id);
         setActiveLectureId(nextLecture?.id??"");
@@ -726,7 +787,7 @@ function ContentView({kind,user,batches}:{kind:ContentKind;user:User;batches:Bat
         {kind==="lectures"&&item.videoUrl&&<a href={item.videoUrl} target="_blank" rel="noreferrer">Open lecture video</a>}
         {kind==="notes"&&item.resourceUrl&&<a href={item.resourceUrl} target="_blank" rel="noreferrer">Open resource</a>}
         {kind==="reels"&&<><p>{item.description}</p>{item.videoUrl&&<a href={item.videoUrl} target="_blank" rel="noreferrer">Open reel video</a>}</>}
-        {kind==="live-classes"&&<><p>{item.startsAt?new Date(item.startsAt).toLocaleString():""}</p>{item.meetingUrl&&<a href={item.meetingUrl} target="_blank" rel="noreferrer">Join class</a>}</>}
+        {kind==="live-classes"&&<><p>{item.startsAt?new Date(item.startsAt).toLocaleString():""} · {item.durationMinutes??60} minutes</p><p>{batches.find(batch=>batch.id===item.batchId)?.name??"Batch"}{item.teacher?` · ${item.teacher}`:""}</p>{item.startsAt&&<span className={`status-pill live-class-${Date.parse(item.startsAt)>liveClassClock?"upcoming":liveClassClock<Date.parse(item.startsAt)+(item.durationMinutes??60)*60_000?"live":"ended"}`}>{Date.parse(item.startsAt)>liveClassClock?"Upcoming":liveClassClock<Date.parse(item.startsAt)+(item.durationMinutes??60)*60_000?"Live now":"Ended"}</span>}{item.meetingUrl&&getYouTubeEmbedUrl(item.meetingUrl)&&<div className="live-class-player"><iframe src={`${getYouTubeEmbedUrl(item.meetingUrl)}?playsinline=1&rel=0`} title={`${item.title} live stream`} allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share" allowFullScreen loading="lazy"/></div>}{item.meetingUrl&&!getYouTubeEmbedUrl(item.meetingUrl)&&isYouTubeUrl(item.meetingUrl)&&<p className="form-error">This YouTube link can’t be embedded. Use a direct video or live-stream URL to play it here.</p>}{item.meetingUrl&&!isYouTubeUrl(item.meetingUrl)&&<a href={item.meetingUrl} target="_blank" rel="noreferrer">Open meeting link</a>}</>}
         {kind==="tests"&&<><p>{item.questionCount} questions · {item.durationMinutes} minutes</p>{user.role==="student"&&<p>{item.attemptsRemaining??3} of 3 attempts remaining</p>}{(item.startAt||item.endAt)&&<p className="test-window-label">{item.startAt?`Opens ${new Date(item.startAt).toLocaleString()}`:"Available now"}{item.endAt?` · Closes ${new Date(item.endAt).toLocaleString()}`:" · No end time"}</p>}</>}
       </div>
       {kind==="tests"&&canManage&&<button className="outline-button" disabled={busyItem===item.id} onClick={()=>void loadSubmissions(item)}>View submissions</button>}
@@ -761,11 +822,11 @@ function ContentView({kind,user,batches}:{kind:ContentKind;user:User;batches:Bat
       {kind==="notes"&&<label>Resource URL<input type="url" value={resourceUrl} onChange={event=>setResourceUrl(event.target.value)} required/></label>}
       {kind==="reels"&&<><label>Description<input value={chapter} onChange={event=>setChapter(event.target.value)}/></label><label>Video URL<input type="url" value={resourceUrl} onChange={event=>setResourceUrl(event.target.value)} required/></label><label>Sequence number<input type="number" min="1" value={sequenceNumber} onChange={event=>setSequenceNumber(event.target.value)} required/></label><label>Duration (seconds)<input type="number" min="1" value={duration} onChange={event=>setDuration(event.target.value)} required/></label></>}
       {kind==="tests"&&<><label>Duration (minutes)<input type="number" min="1" value={duration} onChange={event=>setDuration(event.target.value)} required/></label><div className="test-schedule-fields"><label>Exam opens (optional)<input type="datetime-local" value={testStartAt} onChange={event=>setTestStartAt(event.target.value)}/></label><label>Exam closes (optional)<input type="datetime-local" value={testEndAt} onChange={event=>setTestEndAt(event.target.value)}/></label></div><small>Students can start only during this window. Leave either field blank for no limit on that side. Students get up to 3 attempts.</small><label>Questions (JSON)<textarea rows={7} value={questionsJson} onChange={event=>setQuestionsJson(event.target.value)} required/><small>Each question needs a prompt, options array, zero-based correctOption, and optional points and explanation. The explanation is shown after submission.</small></label></>}
-      {kind==="live-classes"&&<><label>Start time<input type="datetime-local" value={startsAt} onChange={event=>setStartsAt(event.target.value)} required/></label><label>Meeting URL<input type="url" value={resourceUrl} onChange={event=>setResourceUrl(event.target.value)} required/></label></>}
+      {kind==="live-classes"&&<><label>Start time<input type="datetime-local" value={startsAt} onChange={event=>setStartsAt(event.target.value)} required/></label><label>Duration (minutes)<input type="number" min="1" max="1440" value={duration} onChange={event=>setDuration(event.target.value)} required/></label><label>Meeting URL<input type="url" value={resourceUrl} onChange={event=>setResourceUrl(event.target.value)} required/></label></>}
       {error&&<div className="form-error">{error}</div>}
       <div className="create-account-actions"><button className="primary-button small" disabled={loading||!batchId||(kind!=="live-classes"&&!subjectId)}>{loading?"Saving...":editingItem?"Save changes":"Save"}</button><button type="button" className="outline-button" onClick={()=>{setFormOpen(false);setEditingItem(null);setError("")}}>Cancel</button></div>
     </form>}
-    {activeTest&&<form className="settings-form create-account-form workflow-form" onSubmit={event=>void submitTest(event)}><h3>{activeTest.title}</h3><p className="test-window-label">Attempt {(activeTest.attemptsUsed??0)+1} of 3 · {activeTest.attemptsRemaining??3} remaining after this test</p>{activeTest.questions?.map((question,index)=><fieldset className="test-question" key={question.id}><legend>{index+1}. {question.prompt}</legend>{question.options.map((option,optionIndex)=><label key={optionIndex}><input type="radio" name={question.id} checked={answers[question.id]===optionIndex} onChange={()=>setAnswers(current=>({...current,[question.id]:optionIndex}))}/>{option}</label>)}</fieldset>)}<button className="primary-button small" disabled={busyItem===activeTest.id}>{busyItem===activeTest.id?"Submitting...":"Submit test"}</button><button type="button" className="outline-button" onClick={()=>setActiveTest(null)}>Cancel</button></form>}
+    {activeTest&&<form className="settings-form create-account-form workflow-form" onSubmit={event=>void submitTest(event)}><h3>{activeTest.title}</h3><div className="test-taking-status"><p className="test-window-label">Attempt {(activeTest.attemptsUsed??0)+1} of 3 · {activeTest.attemptsRemaining??3} remaining after this test</p><p className={`test-timer${testSecondsRemaining<=60?" is-low":""}`} role="timer" aria-label={`Time remaining: ${formatTestTime(testSecondsRemaining)}`}><Clock3 size={16}/><span>Time remaining</span><strong>{formatTestTime(testSecondsRemaining)}</strong></p></div>{activeTest.questions?.map((question,index)=><fieldset className="test-question" key={question.id}><legend>{index+1}. {question.prompt}</legend>{question.options.map((option,optionIndex)=><label key={optionIndex}><input type="radio" name={question.id} checked={answers[question.id]===optionIndex} onChange={()=>setAnswers(current=>({...current,[question.id]:optionIndex}))}/>{option}</label>)}</fieldset>)}<button className="primary-button small" disabled={busyItem===activeTest.id}>{busyItem===activeTest.id?"Submitting...":"Submit test"}</button><button type="button" className="outline-button" onClick={()=>{setActiveTest(null);setTestDeadlineAt(null)}}>Cancel</button></form>}
     {kind==="lectures"&&user.role==="student"&&<div className="lecture-study-layout">
     <section className="lecture-player-panel">
       {activeLecture?<>
@@ -1112,8 +1173,14 @@ function App() {
       localStorage.removeItem("masterpoint_user");
       return null;
     }
+    const savedToken=localStorage.getItem("masterpoint_token");
     const saved=localStorage.getItem("masterpoint_user");
-    return saved?JSON.parse(saved) as User:null;
+    if(!savedToken||!saved){
+      localStorage.removeItem("masterpoint_token");
+      localStorage.removeItem("masterpoint_user");
+      return null;
+    }
+    return JSON.parse(saved) as User;
   });
   const [activeNav,setActiveNav]=useState("Overview");
   const [batches,setBatches]=useState<Batch[]>([]);
@@ -1125,11 +1192,11 @@ function App() {
   const logout=()=>{localStorage.removeItem("masterpoint_token");localStorage.removeItem("masterpoint_user");setUser(null)};
   const studentNav=[{label:"Overview",icon:LayoutDashboard},{label:"My batches",icon:Library},{label:"Lectures",icon:CirclePlay},{label:"Reels",icon:GraduationCap},{label:"Tests",icon:Trophy},{label:"Notes",icon:FileText},{label:"Attendance & marks",icon:ClipboardCheck},{label:"Live classes",icon:Radio},{label:"Payments",icon:WalletCards},{label:"Notifications",icon:Bell}];
   const roleNav=activeUser.role==="parent"
-    ?[{label:"Overview",icon:LayoutDashboard},{label:"Attendance & marks",icon:ClipboardCheck},{label:"Notifications",icon:Bell}]
+    ?[{label:"Overview",icon:LayoutDashboard},{label:"Attendance & marks",icon:ClipboardCheck},{label:"Live classes",icon:Radio},{label:"Notifications",icon:Bell}]
     :activeUser.role==="student"?studentNav
     :activeUser.role==="teacher"
       ?[{label:"Overview",icon:LayoutDashboard},{label:"My batches",icon:Library},{label:"Lectures",icon:CirclePlay},{label:"Reels",icon:GraduationCap},{label:"Tests",icon:Trophy},{label:"Notes",icon:FileText},{label:"My students",icon:Users},{label:"Attendance & marks",icon:ClipboardCheck},{label:"Live classes",icon:Radio},{label:"Notifications",icon:Bell}]
-      :[{label:"Overview",icon:LayoutDashboard},{label:"My batches",icon:Library},{label:"Students & teachers",icon:Users},{label:"Lectures",icon:CirclePlay},{label:"Reels",icon:GraduationCap},{label:"Tests",icon:Trophy},{label:"Notes",icon:FileText},{label:"Attendance & marks",icon:ClipboardCheck},{label:"Payments",icon:WalletCards},{label:"Reports",icon:LayoutDashboard},{label:"Notifications",icon:Bell}];
+      :[{label:"Overview",icon:LayoutDashboard},{label:"My batches",icon:Library},{label:"Students & teachers",icon:Users},{label:"Lectures",icon:CirclePlay},{label:"Reels",icon:GraduationCap},{label:"Tests",icon:Trophy},{label:"Notes",icon:FileText},{label:"Live classes",icon:Radio},{label:"Attendance & marks",icon:ClipboardCheck},{label:"Payments",icon:WalletCards},{label:"Reports",icon:LayoutDashboard},{label:"Notifications",icon:Bell}];
   function renderModule() {
     switch(activeNav) {
       case "My batches": return <BatchesView batches={batches} user={activeUser} loadError={batchLoadError} onCreated={batch=>{setBatchLoadError("");setBatches(current=>[...current,batch])}} onEnrolled={batchId=>setBatches(current=>current.map(batch=>batch.id===batchId?{...batch,enrolled:true}:batch))}/>;

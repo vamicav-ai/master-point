@@ -178,7 +178,7 @@ function testWindowMessage(test:Pick<TestRecord,"startAt"|"endAt">,now=Date.now(
   return undefined;
 }
 const tests: TestRecord[] = [];
-const liveClasses: { id:string; batchId:string; title:string; teacher:string; startsAt:string; status:string; meetingUrl:string }[] = [];
+const liveClasses: { id:string; batchId:string; title:string; teacher:string; startsAt:string; durationMinutes:number; status:string; meetingUrl:string }[] = [];
 type PaymentRecord={id:string;studentId:string;batchId:string;amount:number;status:"created"|"paid";createdAt:string;orderId?:string;paymentId?:string};
 const payments: PaymentRecord[] = [];
 type NotificationRecord={id:string;studentId:string;title:string;message:string;createdAt:string;read:boolean};
@@ -1410,22 +1410,22 @@ app.get("/api/live-classes", requireAuth, async (req:AuthRequest,res) => {
   res.json({ data });
 });
 app.post("/api/live-classes", requireAuth, requireRole("teacher","admin"), async (req:AuthRequest,res) => {
-  const parsed=z.object({ title:z.string().trim().min(2),batchId:z.string(),startsAt:z.string().datetime(),meetingUrl:z.string().url() }).safeParse(req.body);
+  const parsed=z.object({ title:z.string().trim().min(2),batchId:z.string(),startsAt:z.string().datetime(),durationMinutes:z.number().int().min(1).max(1440).optional(),meetingUrl:z.string().url() }).safeParse(req.body);
   if (!parsed.success) { res.status(400).json({ message:"Enter a title, batch, valid date/time, and meeting URL" }); return; }
   if (!await hasBatchAccess(req.user?.id ?? "",req.user?.role ?? "teacher",parsed.data.batchId)) { res.status(403).json({ message:"You can only schedule classes for your assigned batches" }); return; }
   const actor=mongoose.connection.readyState===1 && mongoose.isValidObjectId(req.user?.id ?? "")?await UserModel.findById(req.user?.id).select("name").lean():null;
   const memoryActor=memoryUsers.find(user=>user.id===req.user?.id);
-  const liveClass:(typeof liveClasses)[number]={ id:crypto.randomUUID(),batchId:parsed.data.batchId,title:parsed.data.title,teacher:actor?.name ?? memoryActor?.name ?? "Teacher",startsAt:parsed.data.startsAt,status:"scheduled",meetingUrl:parsed.data.meetingUrl };
+  const liveClass:(typeof liveClasses)[number]={ id:crypto.randomUUID(),batchId:parsed.data.batchId,title:parsed.data.title,teacher:actor?.name ?? memoryActor?.name ?? "Teacher",startsAt:parsed.data.startsAt,durationMinutes:parsed.data.durationMinutes??60,status:"scheduled",meetingUrl:parsed.data.meetingUrl };
   await saveLearningRecord("liveClass",liveClass,liveClasses);
   res.status(201).json({ data:liveClass });
 });
 app.patch("/api/live-classes/:classId",requireAuth,requireRole("teacher","admin"),async(req:AuthRequest,res)=>{
-  const parsed=z.object({title:z.string().trim().min(2),startsAt:z.string().datetime(),meetingUrl:z.string().url()}).safeParse(req.body);
+  const parsed=z.object({title:z.string().trim().min(2),startsAt:z.string().datetime(),durationMinutes:z.number().int().min(1).max(1440).optional(),meetingUrl:z.string().url()}).safeParse(req.body);
   if(!parsed.success){res.status(400).json({message:"Enter a title, valid date/time, and meeting URL"});return}
   const liveClass=(await listLearningRecords("liveClass",liveClasses)).find(item=>item.id===req.params.classId);
   if(!liveClass){res.status(404).json({message:"Live class not found"});return}
   if(!await hasBatchAccess(req.user?.id??"",req.user?.role??"teacher",liveClass.batchId)){res.status(403).json({message:"You can only edit live classes in your assigned batches"});return}
-  Object.assign(liveClass,parsed.data);
+  Object.assign(liveClass,{...parsed.data,durationMinutes:parsed.data.durationMinutes??liveClass.durationMinutes??60});
   await saveLearningRecord("liveClass",liveClass,liveClasses);
   res.json({data:liveClass});
 });

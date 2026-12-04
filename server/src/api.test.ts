@@ -358,15 +358,25 @@ test("API exposes health and protects authenticated routes", async () => {
     reel=(await updatedReelResponse.json()).data;
     assert.equal(reel.title,"Updated quick tip");
     assert.equal((await request(`/api/reels?batchId=${createdBatch.id}&subjectId=${subject.id}`,studentToken)).status,200);
-    const liveResponse=await request("/api/live-classes",teacherToken,{title:"Review class",batchId:createdBatch.id,startsAt:new Date(Date.now()+3600000).toISOString(),meetingUrl:"https://meet.example.test/session"},"POST");
+    const liveResponse=await request("/api/live-classes",teacherToken,{title:"Review class",batchId:createdBatch.id,startsAt:new Date(Date.now()+3600000).toISOString(),durationMinutes:45,meetingUrl:"https://meet.example.test/session"},"POST");
     assert.equal(liveResponse.status,201);
     let liveClass=(await liveResponse.json()).data;
+    assert.equal(liveClass.durationMinutes,45);
     const updatedLiveResponse=await request(`/api/live-classes/${liveClass.id}`,teacherToken,{
-      title:"Updated review class",startsAt:new Date(Date.now()+7200000).toISOString(),meetingUrl:"https://meet.example.test/updated-session",
+      title:"Updated review class",startsAt:new Date(Date.now()+7200000).toISOString(),durationMinutes:75,meetingUrl:"https://meet.example.test/updated-session",
     },"PATCH");
     assert.equal(updatedLiveResponse.status,200);
     liveClass=(await updatedLiveResponse.json()).data;
-    assert.equal((await request(`/api/live-classes?batchId=${createdBatch.id}`,studentToken)).status,200);
+    assert.equal(liveClass.durationMinutes,75);
+    const studentLiveClasses=await request(`/api/live-classes?batchId=${createdBatch.id}`,studentToken);
+    assert.equal(studentLiveClasses.status,200);
+    assert.equal((await studentLiveClasses.json()).data[0].durationMinutes,75);
+    assert.equal((await request(`/api/live-classes?batchId=${otherBatch.id}`,otherStudentToken)).status,200);
+    assert.equal((await request(`/api/live-classes?batchId=${createdBatch.id}`,otherStudentToken)).status,403);
+    const invalidLiveDuration=await request("/api/live-classes",teacherToken,{
+      title:"Invalid duration",batchId:createdBatch.id,startsAt:new Date(Date.now()+3600000).toISOString(),durationMinutes:0,meetingUrl:"https://meet.example.test/session",
+    },"POST");
+    assert.equal(invalidLiveDuration.status,400);
     const originalFetch=globalThis.fetch;
     const previousKeyId=process.env.RAZORPAY_KEY_ID;
     const previousKeySecret=process.env.RAZORPAY_KEY_SECRET;

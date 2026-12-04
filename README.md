@@ -28,8 +28,13 @@ check-in/check-out sessions and daily time present, and review student marks. St
 can enroll in free batches, access assigned learning content, record progress, take
 scored tests, review their own answers and explanations after submission (even after
 a test closes), and save test reviews as PDF or Word documents. Students can view
-only their own attendance duration and marks. Linked parent accounts can view their
-child's attendance duration and marks.
+only their own attendance duration and marks. Teachers and admins can schedule,
+update, and cancel live classes for their batches; students and linked parents can
+view the schedule and open meeting links on web and mobile. Class cards show the
+scheduled time, duration, teacher, and whether a session is upcoming, live, or ended.
+YouTube live/video URLs play in an embedded player; other meeting providers use their
+meeting links. YouTube streams must allow embedding. Linked parent accounts can view
+their child's attendance duration and marks.
 
 The API enforces role and batch access, and persists accounts, batches, and learning
 records in MongoDB when connected; local development can use the in-memory fallback.

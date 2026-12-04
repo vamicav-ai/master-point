@@ -12,6 +12,7 @@ import {
   TouchableOpacity,
   View,
 } from "react-native";
+import { WebView } from "react-native-webview";
 
 type Role = "student" | "parent" | "teacher" | "admin";
 type User = { id: string; name: string; email: string; role: Role; avatar: string };
@@ -19,7 +20,7 @@ type Batch = { id: string; name: string; description: string; fee: number; type:
 type Subject = { id: string; name: string; batchId: string };
 type TestQuestionReview = { questionId: string; prompt: string; selectedOption?: number; selectedAnswer?: string; correctOption: number; correctAnswer: string; correct: boolean; explanation: string };
 type TestResult = { testId: string; score: number; maxScore: number; attemptNumber: number; attemptsRemaining: number; questionResults: TestQuestionReview[] };
-type LearningItem = { id: string; title: string; batchId: string; subjectId?: string; chapter?: string; videoUrl?: string; resourceUrl?: string; description?: string; duration?: number; sequenceNumber?: number; startsAt?: string; meetingUrl?: string; questionCount?: number; durationMinutes?: number; attemptsUsed?: number; attemptsRemaining?: number; questions?: { id: string; prompt: string; options: string[] }[] };
+type LearningItem = { id: string; title: string; batchId: string; subjectId?: string; chapter?: string; videoUrl?: string; resourceUrl?: string; description?: string; duration?: number; sequenceNumber?: number; startsAt?: string; meetingUrl?: string; teacher?: string; questionCount?: number; durationMinutes?: number; attemptsUsed?: number; attemptsRemaining?: number; questions?: { id: string; prompt: string; options: string[] }[] };
 type AttendanceSession = { inAt: string; outAt?: string; durationSeconds: number };
 type AttendanceRow = { id?: string; studentId: string; name: string; parentName?: string; status: "present" | "out"; date?: string; batchId?: string; marked?: boolean; sessions?: AttendanceSession[]; totalPresentSeconds?: number };
 type MarkRow = { id: string; studentId: string; studentName: string; testId: string; testName: string; batchId: string; score: number; maxScore: number; submittedAt: string };
@@ -52,6 +53,32 @@ function formatAttendanceTime(value:string) {
   return new Date(value).toLocaleTimeString([],{hour:"numeric",minute:"2-digit"});
 }
 
+function getYouTubeEmbedUrl(url:string) {
+  try {
+    const parsed=new URL(url);
+    const host=parsed.hostname.toLowerCase();
+    if(host==="youtu.be"){
+      const videoId=parsed.pathname.split("/").filter(Boolean)[0];
+      return videoId&&/^[\w-]{11}$/.test(videoId)?`https://www.youtube-nocookie.com/embed/${videoId}`:undefined;
+    }
+    if(host!=="youtube.com"&&!host.endsWith(".youtube.com")&&host!=="youtube-nocookie.com"&&!host.endsWith(".youtube-nocookie.com"))return undefined;
+    const videoId=parsed.searchParams.get("v")
+      ??parsed.pathname.match(/^\/(?:live|embed|shorts|v)\/([\w-]{11})(?:\/|$)/)?.[1];
+    return videoId&&/^[\w-]{11}$/.test(videoId)?`https://www.youtube-nocookie.com/embed/${videoId}`:undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+function isYouTubeUrl(url:string) {
+  try {
+    const host=new URL(url).hostname.toLowerCase();
+    return host==="youtu.be"||host==="youtube.com"||host.endsWith(".youtube.com")||host==="youtube-nocookie.com"||host.endsWith(".youtube-nocookie.com");
+  } catch {
+    return false;
+  }
+}
+
 async function apiRequest<T>(path: string, token: string, options: RequestInit = {}) {
   const response = await fetch(`${API_URL}${path}`, {
     ...options,
@@ -79,6 +106,7 @@ export default function App() {
   const [lectures, setLectures] = useState<LearningItem[]>([]);
   const [reels, setReels] = useState<LearningItem[]>([]);
   const [tests, setTests] = useState<LearningItem[]>([]);
+  const [liveClasses, setLiveClasses] = useState<LearningItem[]>([]);
   const [activeTest, setActiveTest] = useState<LearningItem | null>(null);
   const [testAnswers, setTestAnswers] = useState<Record<string, number>>({});
   const [testResult, setTestResult] = useState<{ title: string; result: TestResult } | null>(null);
@@ -113,11 +141,12 @@ export default function App() {
     setLoading(true);
     setError("");
     try {
-      const [batchResult, lectureResult, subjectResult, testResult, notificationResult, dashboardResult] = await Promise.all([
+      const [batchResult, lectureResult, subjectResult, testResult, liveClassResult, notificationResult, dashboardResult] = await Promise.all([
         apiRequest<{ data: Batch[] }>("/api/batches", token),
         apiRequest<{ data: LearningItem[] }>("/api/lectures", token),
         apiRequest<{ data: Subject[] }>("/api/subjects", token),
         apiRequest<{ data: LearningItem[] }>("/api/tests", token),
+        apiRequest<{ data: LearningItem[] }>("/api/live-classes", token),
         apiRequest<{ data: typeof notifications }>("/api/notifications", token),
         apiRequest<{ stats: Record<string, number> }>("/api/dashboard", token),
       ]);
@@ -131,6 +160,7 @@ export default function App() {
       setLectures(lectureResult.data);
       setReels(reelResults.flatMap(result => result.data));
       setTests(testResult.data);
+      setLiveClasses(liveClassResult.data);
       setNotifications(notificationResult.data);
       setStats(dashboardResult.stats);
     } catch (failure) {
@@ -197,6 +227,7 @@ export default function App() {
     setLectures([]);
     setReels([]);
     setTests([]);
+    setLiveClasses([]);
     setNotifications([]);
     setAttendance([]);
     setMarks([]);
@@ -291,6 +322,14 @@ export default function App() {
       setAttendance(current=>current.map(item=>item.studentId===row.studentId?{...item,...result.data}:item));
     } catch(failure) {
       Alert.alert("Could not update attendance",failure instanceof Error?failure.message:"Try again.");
+    }
+  }
+
+  async function openMeeting(url:string) {
+    try {
+      await Linking.openURL(url);
+    } catch (failure) {
+      Alert.alert("Could not open meeting", failure instanceof Error ? failure.message : "Check the meeting link and try again.");
     }
   }
 
@@ -407,6 +446,34 @@ export default function App() {
     </View>
   );
 
+  const renderLiveClasses = () => {
+    const now=attendanceClock;
+    const sortedClasses=[...liveClasses].sort((a,b)=>Date.parse(a.startsAt??"")-Date.parse(b.startsAt??""));
+    return (
+      <View>
+        <Text style={styles.sectionTitle}>Live classes</Text>
+        {sortedClasses.map(item=>{
+          const startsAt=Date.parse(item.startsAt??"");
+          const endsAt=startsAt+(item.durationMinutes??60)*60_000;
+          const status=now<startsAt?"Upcoming":now<endsAt?"Live now":"Ended";
+          const batchName=batches.find(batch=>batch.id===item.batchId)?.name;
+          return (
+            <View style={styles.card} key={item.id}>
+              <View style={styles.cardRow}><Text style={styles.cardTitle}>{item.title}</Text><Text style={[styles.classStatus,now<startsAt?styles.classUpcoming:now<endsAt?styles.classLive:styles.classEnded]}>{status}</Text></View>
+              <Text style={styles.cardText}>{item.startsAt?new Date(item.startsAt).toLocaleString():"Time to be announced"} · {item.durationMinutes??60} minutes</Text>
+              <Text style={styles.metaText}>{batchName??"Batch"}{item.teacher?` · ${item.teacher}`:""}</Text>
+              {item.meetingUrl&&getYouTubeEmbedUrl(item.meetingUrl)?<View style={styles.liveClassPlayer}><WebView source={{uri:`${getYouTubeEmbedUrl(item.meetingUrl)}?playsinline=1&rel=0`}} allowsFullscreenVideo allowsInlineMediaPlayback javaScriptEnabled domStorageEnabled mediaPlaybackRequiresUserAction style={styles.liveClassWebView}/></View>:null}
+              {item.meetingUrl&&!getYouTubeEmbedUrl(item.meetingUrl)&&isYouTubeUrl(item.meetingUrl)?<Text style={styles.metaText}>This YouTube link can’t be embedded. Use a direct video or live-stream URL to play it here.</Text>:null}
+              {item.meetingUrl&&!isYouTubeUrl(item.meetingUrl)?<TouchableOpacity style={styles.smallButton} onPress={()=>void openMeeting(item.meetingUrl??"")}><Text style={styles.smallButtonText}>{status==="Live now"?"Join live class":"Open meeting link"}</Text></TouchableOpacity>:null}
+              {!item.meetingUrl?<Text style={styles.metaText}>Meeting link not available yet.</Text>:null}
+            </View>
+          );
+        })}
+        {!sortedClasses.length?<Text style={styles.emptyText}>No live classes are scheduled for your batches.</Text>:null}
+      </View>
+    );
+  };
+
   const renderAttendance = () => {
     const canManage=user.role==="admin"||user.role==="teacher";
     return (
@@ -480,6 +547,7 @@ export default function App() {
 
   const tabs = user.role==="parent" ? [
     { label: "Home", render: renderHome },
+    { label: "Live", render: renderLiveClasses },
     { label: "Attendance", render: renderAttendance },
     { label: "Profile", render: renderProfile },
   ] : [
@@ -487,6 +555,7 @@ export default function App() {
     { label: "Classes", render: renderClasses },
     { label: "Reels", render: renderReels },
     { label: "Tests", render: renderTests },
+    { label: "Live", render: renderLiveClasses },
     { label: "Attendance", render: renderAttendance },
     { label: "Profile", render: renderProfile },
   ];
@@ -548,6 +617,12 @@ const styles = StyleSheet.create({
   pillFree: { backgroundColor: "#EAF7EF", color: "#16803A" },
   pillPaid: { backgroundColor: "#EFEAFD", color: "#6656D4" },
   linkText: { color: "#6656D4", fontWeight: "700", marginTop: 10 },
+  classStatus: { borderRadius: 20, paddingHorizontal: 9, paddingVertical: 5, overflow: "hidden", fontSize: 10, fontWeight: "700" },
+  classUpcoming: { backgroundColor: "#EEF1FF", color: "#6975C8" },
+  classLive: { backgroundColor: "#EAF7EF", color: "#438759" },
+  classEnded: { backgroundColor: "#F1F2F6", color: "#85899A" },
+  liveClassPlayer: { height: 220, overflow: "hidden", borderRadius: 10, marginTop: 12, backgroundColor: "#171824" },
+  liveClassWebView: { flex: 1, backgroundColor: "#171824" },
   smallButton: { alignSelf: "flex-start", borderRadius: 8, backgroundColor: "#6656D4", paddingHorizontal: 12, paddingVertical: 9, marginTop: 12 },
   smallButtonText: { color: "#fff", fontWeight: "700", fontSize: 12 },
   logoutButton: { height: 48, borderRadius: 12, borderWidth: 1, borderColor: "#DCDEE8", alignItems: "center", justifyContent: "center", marginTop: 8 },
