@@ -9,7 +9,7 @@
   ],
   "scripts": {
     "dev": "concurrently -n api,web -c magenta,cyan \"npm run dev -w server\" \"npm run dev -w apps/web\"",
-    "build": "npm run build -w server && npm run build -w apps/web",
+    "build": "npm run build -w server && npm run build -w apps/web && npm run build -w apps/mobile",
     "test": "npm run test -w server",
     "lint": "npm run lint -w apps/web"
   },

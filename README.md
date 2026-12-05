@@ -38,8 +38,9 @@ their child's attendance duration and marks.
 
 The API enforces role and batch access, and persists accounts, batches, and learning
 records in MongoDB when connected; local development can use the in-memory fallback.
-Razorpay checkout signatures and captured payment status are verified before paid
-enrollment; webhook-based reconciliation still needs to be added.
+Razorpay checkout signatures, captured payment status, and signed payment webhooks are
+verified before paid enrollment. Configure `RAZORPAY_WEBHOOK_SECRET` to enable webhook
+reconciliation.
 Video/file uploads, email/push delivery, and meeting-provider integrations still
 require provider setup and implementation. The Expo app now includes authenticated
 mobile login, batch, lecture, reel, test, attendance, profile, and notification workflows.

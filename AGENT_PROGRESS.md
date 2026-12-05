@@ -24,7 +24,7 @@ and view notifications. No demo users or sample learning records are seeded.
 | Notes and resources | Implemented | Staff manage resource links; students can access them |
 | Tests and examinations | Implemented | Staff create tests; students submit answers and receive scores |
 | Live classes | Implemented | Staff schedule classes; students see upcoming classes and meeting links |
-| Payments | Partial | Checkout signature and captured status verified; webhook reconciliation remains |
+| Payments | Implemented | Checkout signature, captured status, and signed webhook reconciliation verified |
 | Notifications | Implemented | Admin broadcasts; users view and mark notifications read |
 | Student and teacher management | Implemented | Admin creates, assigns, and activates/deactivates accounts |
 | Reports and analytics | Implemented | Role-scoped progress and workflow counts |
@@ -47,7 +47,7 @@ and view notifications. No demo users or sample learning records are seeded.
 | Password reset | Implemented | Hashed, expiring MongoDB tokens; in-memory tokens only when MongoDB is unavailable |
 | Production configuration | Implemented | Production refuses missing database/secrets and exposes a database readiness endpoint |
 | API automated tests | Implemented | Role workflow, access-control, and deployment-config tests |
-| Razorpay verification | Partial | Checkout signature and captured provider status verified; add webhook reconciliation |
+| Razorpay verification | Implemented | Checkout signature, captured provider status, and signed webhook reconciliation verified |
 | Video provider | Configuration-ready; provider credentials remain external |
 | File provider | Configuration-ready |
 | Push and email | Configuration-ready |
@@ -64,7 +64,7 @@ and view notifications. No demo users or sample learning records are seeded.
 - [ ] Test every sidebar module
 - [ ] Run API health check
 - [ ] Add real MongoDB Atlas records
-- [ ] Add Razorpay signature/webhook verification
+- [x] Add Razorpay signature/webhook verification
 - [ ] Persist course records with Mongoose repositories
 - [ ] Add provider upload/signing endpoints
 - [ ] Add end-to-end and integration tests
@@ -73,7 +73,7 @@ and view notifications. No demo users or sample learning records are seeded.
 
 The following require real third-party accounts and secrets:
 
-1. Add Razorpay webhook reconciliation for payment lifecycle updates
+1. Configure `RAZORPAY_WEBHOOK_SECRET` with the deployed Razorpay webhook
 2. Bunny/Mux signed video playback
 3. Cloudinary/object-storage uploads
 4. Resend email and FCM push delivery

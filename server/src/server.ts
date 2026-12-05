@@ -672,14 +672,14 @@ app.post("/api/admin/users/:userId/password-reset-link", requireAuth, requireRol
       }),
     });
     if (!emailResponse.ok) {
-      await PasswordResetTokenModel.deleteOne({ tokenHash });
+      if (mongoose.connection.readyState === 1) await PasswordResetTokenModel.deleteOne({ tokenHash });
       memoryResetTokens.delete(tokenHash);
       res.status(502).json({ message:"Email provider could not deliver the reset link. Check the Resend sender configuration and try again." });
       return;
     }
     res.status(201).json({ message:`Password reset link sent to ${targetUser.email}`, delivery:"sent", expiresInMinutes:30 });
   } catch (error) {
-    await PasswordResetTokenModel.deleteOne({ tokenHash });
+    if (mongoose.connection.readyState === 1) await PasswordResetTokenModel.deleteOne({ tokenHash });
     memoryResetTokens.delete(tokenHash);
     console.error("Password reset email delivery failed", error);
     res.status(502).json({ message:"Email delivery failed. Check the server connection and try again." });
